@@ -23,6 +23,7 @@ var _ MappedNullable = &ClaimRequest{}
 type ClaimRequest struct {
 	WorkerId string `json:"worker_id"`
 	Capabilities NullableString `json:"capabilities,omitempty"`
+	AgentId *string `json:"agent_id,omitempty"`
 }
 
 type _ClaimRequest ClaimRequest
@@ -111,6 +112,38 @@ func (o *ClaimRequest) UnsetCapabilities() {
 	o.Capabilities.Unset()
 }
 
+// GetAgentId returns the AgentId field value if set, zero value otherwise.
+func (o *ClaimRequest) GetAgentId() string {
+	if o == nil || IsNil(o.AgentId) {
+		var ret string
+		return ret
+	}
+	return *o.AgentId
+}
+
+// GetAgentIdOk returns a tuple with the AgentId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ClaimRequest) GetAgentIdOk() (*string, bool) {
+	if o == nil || IsNil(o.AgentId) {
+		return nil, false
+	}
+	return o.AgentId, true
+}
+
+// HasAgentId returns a boolean if a field has been set.
+func (o *ClaimRequest) HasAgentId() bool {
+	if o != nil && !IsNil(o.AgentId) {
+		return true
+	}
+
+	return false
+}
+
+// SetAgentId gets a reference to the given string and assigns it to the AgentId field.
+func (o *ClaimRequest) SetAgentId(v string) {
+	o.AgentId = &v
+}
+
 func (o ClaimRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -124,6 +157,9 @@ func (o ClaimRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize["worker_id"] = o.WorkerId
 	if o.Capabilities.IsSet() {
 		toSerialize["capabilities"] = o.Capabilities.Get()
+	}
+	if !IsNil(o.AgentId) {
+		toSerialize["agent_id"] = o.AgentId
 	}
 	return toSerialize, nil
 }

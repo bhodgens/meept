@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>meept · hybrid console (105)</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --hover-border:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --positive:#00ffaa; --error:#ff4d4d; --running:#ffcc00;
+    --mono:ui-monospace,'SF Mono',Menlo,monospace;
+    --col-w:288px; --drawer-w:340px; --rail-w:68px; --top-h:46px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:#000;
+    background-image:
+      radial-gradient(900px 500px at 70% -10%, rgba(255,102,0,.045), transparent 60%),
+      radial-gradient(700px 420px at 10% 110%, rgba(0,255,170,.03), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px);
+    color:var(--text);
+    font:13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;
+    overflow:hidden; user-select:none;
+  }
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#26262e;border-radius:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------- shell ---------- */
+  #app{display:flex;flex-direction:column;height:100vh}
+
+  /* ---------- top bar (full width, omnibar centered) ---------- */
+  #topbar{
+    height:var(--top-h);flex:0 0 auto;display:flex;align-items:center;gap:12px;
+    padding:0 12px;background:rgba(16,16,20,.9);
+    border-bottom:1px solid var(--border);
+  }
+  #brand{display:flex;align-items:center;gap:8px;width:220px;min-width:0}
+  #brand .logo{
+    width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
+    background:linear-gradient(135deg,#ff6600,#cc4400);font-weight:700;font-size:12px;color:#000;
+  }
+  #brand .name{font-weight:600;letter-spacing:.4px}
+  #brand .env{font:10px var(--mono);color:var(--faint);margin-left:2px}
+
+  #omnibar-wrap{flex:1;display:flex;justify-content:center;min-width:0}
+  #omnibar{
+    position:relative;width:min(520px,60vw);
+  }
+  #omni-input{
+    width:100%;height:30px;border-radius:6px;border:1px solid var(--border);
+    background:#0b0b0f;color:var(--text);padding:0 64px 0 30px;font:12px system-ui;
+    outline:none;transition:border-color .12s;
+  }
+  #omni-input::placeholder{color:var(--faint)}
+  #omni-input:focus{border-color:var(--primary)}
+  #omni-input:focus::placeholder{color:transparent}
+  .omni-ico{position:absolute;left:9px;top:7px;color:var(--faint);font-size:12px;pointer-events:none}
+  #omni-kbd{
+    position:absolute;right:6px;top:6px;font:10px var(--mono);color:var(--faint);
+    border:1px solid var(--border);border-radius:4px;padding:1px 5px;pointer-events:none;
+  }
+  #omni-input:focus ~ #omni-kbd{display:none}
+  #omni-pop{
+    display:none;position:absolute;top:36px;left:0;right:0;z-index:60;
+    background:var(--panel2);border:1px solid var(--hover-border);border-radius:6px;
+    box-shadow:0 12px 32px rgba(0,0,0,.6);overflow:hidden;max-height:340px;overflow-y:auto;
+  }
+  #omni-pop.open{display:block}
+  .omni-group{font:9px var(--mono);letter-spacing:1px;color:var(--faint);padding:8px 12px 3px;text-transform:uppercase}
+  .omni-item{
+    display:flex;align-items:center;gap:9px;padding:7px 12px;cursor:pointer;font-size:12.5px;
+  }
+  .omni-item.sel{background:rgba(255,102,0,.12)}
+  .omni-item .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .omni-item .kind{
+    font:9px var(--mono);color:var(--faint);border:1px solid var(--border);
+    border-radius:3px;padding:0 4px;margin-left:auto;flex:0 0 auto;
+  }
+  .omni-item .sub{color:var(--faint);font-size:11px}
+  .omni-empty{padding:14px;color:var(--faint);font-size:12px;text-align:center}
+
+  #top-right{width:220px;display:flex;justify-content:flex-end;align-items:center;gap:10px}
+  .top-stat{font:10px var(--mono);color:var(--muted);display:flex;align-items:center;gap:5px}
+  .top-stat b{color:var(--text);font-weight:600}
+  .icon-btn{
+    width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
+    color:var(--muted);font-size:13px;border:1px solid transparent;
+  }
+  .icon-btn:hover{border-color:var(--hover-border);color:var(--text);background:var(--panel2)}
+
+  /* ---------- main row ---------- */
+  #main{flex:1;display:flex;min-height:0}
+
+  /* ---------- rail ---------- */
+  #rail{
+    width:var(--rail-w);flex:0 0 auto;background:rgba(11,11,15,.92);
+    border-right:1px solid var(--border);display:flex;flex-direction:column;
+    align-items:stretch;padding:8px 0;gap:2px;
+  }
+  .rail-item{
+    position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;
+    padding:9px 0;color:var(--muted);cursor:pointer;border-radius:0;
+  }
+  .rail-item:hover{color:var(--text)}
+  .rail-item .ric{font-size:16px;line-height:1}
+  .rail-item .rlab{font-size:9px;letter-spacing:.3px}
+  .rail-item.active{color:var(--primary)}
+  .rail-item.active::before{
+    content:'';position:absolute;left:0;top:8px;bottom:8px;width:3px;
+    background:var(--primary);border-radius:0 2px 2px 0;
+  }
+  .rail-item .badge{
+    position:absolute;top:6px;right:14px;min-width:14px;height:14px;border-radius:7px;
+    background:var(--primary);color:#000;font:9px var(--mono);font-weight:700;
+    display:grid;place-items:center;padding:0 3px;
+  }
+  .rail-item.active .badge{outline:2px solid #000}
+  .rail-spacer{flex:1}
+
+  /* ---------- session column ---------- */
+  #col{
+    width:var(--col-w);flex:0 0 auto;background:rgba(16,16,20,.85);
+    border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;
+    transition:width .16s ease;
+  }
+  #col.collapsed{width:34px}
+  #col.collapsed .col-body{display:none}
+  #colhead{
+    display:flex;align-items:center;gap:8px;padding:10px 10px 8px;border-bottom:1px solid var(--border);
+    flex:0 0 auto;
+  }
+  #colhead .t{font:10px var(--mono);letter-spacing:1.5px;color:var(--muted);text-transform:uppercase}
+  #colhead .count{
+    font:10px var(--mono);color:var(--faint);border:1px solid var(--border);
+    border-radius:8px;padding:0 6px;
+  }
+  #colhead .grow{flex:1}
+  #chev{
+    width:22px;height:22px;border-radius:5px;display:grid;place-items:center;color:var(--muted);
+    font-size:11px;border:1px solid transparent;
+  }
+  #chev:hover{border-color:var(--hover-border);color:var(--text)}
+  #chev .glyph{display:inline-block;transition:transform .16s}
+  #col.collapsed #chev .glyph{transform:rotate(180deg)}
+  #chev-strip{
+    display:none;flex:1;place-items:start center;padding-top:12px;color:var(--muted);font-size:14px;
+  }
+  #col.collapsed #chev-strip{display:grid}
+  #col.collapsed #chev{display:none}
+  #chev-strip button{width:24px;height:24px;border-radius:5px;color:var(--muted)}
+  #chev-strip button:hover{color:var(--text);background:var(--panel2)}
+
+  #pills{display:flex;gap:5px;padding:8px 10px;border-bottom:1px solid var(--border);flex:0 0 auto}
+  .pill{
+    font-size:10.5px;color:var(--muted);border:1px solid var(--border);border-radius:10px;
+    padding:2px 9px;background:transparent;
+  }
+  .pill:hover{border-color:var(--hover-border);color:var(--text)}
+  .pill.on{color:#000;background:var(--primary);border-color:var(--primary);font-weight:600}
+  .pill .n{font:9px var(--mono);opacity:.75;margin-left:3px}
+
+  #list{flex:1;overflow-y:auto;padding:4px 0 10px}
+  .grp{padding:9px 10px 3px;font:9px var(--mono);letter-spacing:1.2px;color:var(--faint);text-transform:uppercase;display:flex;gap:6px;align-items:center}
+  .grp .gc{color:var(--faint)}
+  .row{
+    display:flex;align-items:center;gap:8px;padding:6px 10px 6px 12px;cursor:pointer;
+    border-left:2px solid transparent;position:relative;
+  }
+  .row:hover{background:rgba(255,255,255,.03)}
+  .row.sel{background:rgba(255,102,0,.10);border-left-color:var(--primary)}
+  .row.flash{animation:rowflash 1.1s ease}
+  @keyframes rowflash{0%,60%{background:rgba(255,204,0,.22)}100%{background:transparent}}
+  .row.archived{opacity:.42}
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;position:relative}
+  .dot.ok{background:var(--positive)}
+  .dot.running{background:var(--running)}
+  .dot.running::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(255,204,0,.4);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%{transform:scale(.7);opacity:1}100%{transform:scale(1.4);opacity:0}}
+  .dot.error{background:var(--error)}
+  .row-mid{flex:1;min-width:0}
+  .row-name{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-name input{
+    width:100%;font:12.5px system-ui;color:var(--text);background:#0b0b0f;
+    border:1px solid var(--primary);border-radius:4px;padding:1px 4px;outline:none;
+  }
+  .row-meta{font:10px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-meta .sep{color:#3a3a42}
+  .tag{
+    font:8.5px var(--mono);letter-spacing:.5px;border:1px solid var(--border);color:var(--muted);
+    border-radius:3px;padding:0 4px;flex:0 0 auto;text-transform:uppercase;
+  }
+  .tag.voice{color:#7ab8ff;border-color:#2c3d55}
+  .tag.agent{color:#c9a0ff;border-color:#3a2c55}
+  .rev{width:7px;height:7px;border-radius:2px;background:var(--primary);flex:0 0 auto;box-shadow:0 0 6px rgba(255,102,0,.6)}
+  .ibtn{
+    width:20px;height:20px;border-radius:4px;display:none;place-items:center;color:var(--muted);
+    font:italic 11px Georgia,serif;border:1px solid var(--border);flex:0 0 auto;
+  }
+  .row:hover .ibtn{display:grid}
+  .ibtn:hover{color:var(--primary);border-color:var(--primary)}
+
+  #colfoot{
+    flex:0 0 auto;border-top:1px solid var(--border);padding:8px 10px;display:flex;align-items:center;gap:8px;
+  }
+  #newbtn{
+    flex:1;text-align:center;font-size:11.5px;color:var(--muted);border:1px dashed var(--border);
+    border-radius:6px;padding:5px 0;
+  }
+  #newbtn:hover{color:var(--primary);border-color:var(--primary)}
+
+  /* ---------- center ---------- */
+  #center{flex:1;display:flex;flex-direction:column;min-width:0;background:rgba(13,13,17,.55)}
+  #chathead{
+    height:44px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 14px;
+    border-bottom:1px solid var(--border);background:rgba(16,16,20,.7);
+  }
+  #chathead .title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #chathead .proj{font:10px var(--mono);color:var(--primary);border:1px solid rgba(255,102,0,.4);border-radius:3px;padding:0 5px}
+  #chathead .meta{font:10px var(--mono);color:var(--faint);margin-left:auto;white-space:nowrap}
+  #chathead .state-chip{font:9px var(--mono);letter-spacing:.5px;border-radius:3px;padding:1px 6px;text-transform:uppercase}
+  .state-chip.ok{color:var(--positive);border:1px solid rgba(0,255,170,.35)}
+  .state-chip.running{color:var(--running);border:1px solid rgba(255,204,0,.35)}
+  .state-chip.error{color:var(--error);border:1px solid rgba(255,77,77,.35)}
+
+  #chat{
+    flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:14px;
+  }
+  .bub{max-width:64%;display:flex;flex-direction:column;gap:3px}
+  .bub .who{font:9px var(--mono);letter-spacing:.8px;color:var(--faint);text-transform:uppercase}
+  .bub .body{
+    border:1px solid var(--border);border-radius:6px;padding:8px 11px;font-size:12.5px;
+    background:var(--panel);white-space:pre-wrap;
+  }
+  .bub.me{align-self:flex-end;align-items:flex-end}
+  .bub.me .body{background:rgba(255,102,0,.10);border-color:rgba(255,102,0,.35)}
+  .bub.agent .body{border-left:2px solid var(--positive)}
+  .bub .trace-note{font:9.5px var(--mono);color:var(--faint)}
+
+  #chatinput{
+    flex:0 0 auto;border-top:1px solid var(--border);padding:10px 14px;display:flex;gap:8px;
+    background:rgba(16,16,20,.7);
+  }
+  #chatinput input{
+    flex:1;background:#0b0b0f;border:1px solid var(--border);border-radius:6px;color:var(--text);
+    padding:7px 10px;font:12.5px system-ui;outline:none;
+  }
+  #chatinput input:focus{border-color:var(--hover-border)}
+  #send{border:1px solid var(--border);border-radius:6px;padding:6px 14px;color:var(--muted);font-size:12px}
+  #send:hover{color:var(--primary);border-color:var(--primary)}
+
+  /* ---------- board view (tasks rail) ---------- */
+  #board{flex:1;display:none;flex-direction:column;min-height:0}
+  #board.on{display:flex}
+  #chat{flex:1;display:none;flex-direction:column;min-height:0;background:rgba(13,13,17,.55)}
+  #chat.on{display:flex}
+  #boardhead{
+    height:44px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 14px;
+    border-bottom:1px solid var(--border);background:rgba(16,16,20,.7);
+  }
+  #boardhead .t{font-size:13px;font-weight:600}
+  #boardhead .scope{font:10px var(--mono);color:var(--primary);border:1px solid rgba(255,102,0,.4);border-radius:3px;padding:0 5px}
+  #boardhead .why{font:10.5px var(--mono);color:var(--faint);margin-left:auto}
+  #cols{flex:1;display:flex;gap:10px;padding:12px 14px;overflow-x:auto;min-height:0}
+  .bcol{flex:1;min-width:180px;display:flex;flex-direction:column;gap:8px;background:rgba(16,16,20,.6);border:1px solid var(--border);border-radius:6px;padding:8px;overflow-y:auto}
+  .bcol h4{font:9px var(--mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);display:flex;gap:6px;align-items:center}
+  .bcol h4 .n{color:var(--faint)}
+  .bcol.queued h4{color:var(--muted)}
+  .bcol.running h4{color:var(--running)}
+  .bcol.done h4{color:var(--positive)}
+  .bcol.failed h4{color:var(--error)}
+  .card{
+    border:1px solid var(--border);border-radius:5px;padding:7px 9px;background:var(--panel);
+    cursor:pointer;font-size:11.5px;
+  }
+  .card:hover{border-color:var(--hover-border)}
+  .card.hl{border-color:var(--running);box-shadow:0 0 0 1px var(--running),0 0 10px rgba(255,204,0,.25)}
+  .card .cn{margin-bottom:4px}
+  .card .cs{font:9px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .cs b{color:var(--muted);font-weight:600}
+
+  /* ---------- drawer ---------- */
+  #drawer{
+    width:var(--drawer-w);flex:0 0 auto;background:rgba(16,16,20,.92);
+    border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;
+    transition:width .16s ease,opacity .16s;
+  }
+  #drawer.closed{width:0;opacity:0;border-left:none;overflow:hidden}
+  #drawerhead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);flex:0 0 auto}
+  #drawerhead .t{font-size:12.5px;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #dtabs{display:flex;border-bottom:1px solid var(--border);flex:0 0 auto}
+  .dtab{
+    flex:1;text-align:center;font-size:10.5px;letter-spacing:.4px;color:var(--muted);
+    padding:7px 0;border-bottom:2px solid transparent;text-transform:uppercase;font-family:var(--mono);
+  }
+  .dtab:hover{color:var(--text)}
+  .dtab.on{color:var(--primary);border-bottom-color:var(--primary)}
+  #dbody{flex:1;overflow-y:auto;padding:12px 14px}
+  .dsec{margin-bottom:16px}
+  .dsec h5{font:9px var(--mono);letter-spacing:1.2px;color:var(--faint);text-transform:uppercase;margin-bottom:7px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:11.5px}
+  .kv .k{color:var(--muted)}
+  .kv .v{font:10.5px var(--mono);color:var(--text);text-align:right;word-break:break-all}
+  .kv .v.dim{color:var(--muted)}
+  .chip{font:9px var(--mono);letter-spacing:.5px;border-radius:3px;padding:1px 6px;text-transform:uppercase}
+  .chip.queued{color:var(--muted);border:1px solid var(--border)}
+  .chip.running{color:var(--running);border:1px solid rgba(255,204,0,.4)}
+  .chip.done{color:var(--positive);border:1px solid rgba(0,255,170,.35)}
+  .chip.failed{color:var(--error);border:1px solid rgba(255,77,77,.4)}
+  .trow{
+    display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);
+    border-radius:5px;margin-bottom:5px;cursor:pointer;background:var(--panel);font-size:11.5px;
+  }
+  .trow:hover{border-color:var(--hover-border)}
+  .trow.hl{border-color:var(--running);box-shadow:0 0 0 1px var(--running),0 0 10px rgba(255,204,0,.25)}
+  .trow .tn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow .tsid{font:9px var(--mono);color:var(--faint)}
+  .plan{border:1px solid var(--border);border-left:2px solid var(--primary);border-radius:5px;padding:7px 9px;margin-bottom:6px;background:var(--panel)}
+  .plan .pn{font-size:11.5px;font-weight:600;margin-bottom:2px}
+  .plan .pm{font:9.5px var(--mono);color:var(--faint)}
+  .trline{display:flex;gap:8px;font:10px var(--mono);color:var(--muted);padding:3px 0;border-bottom:1px dashed #1d1d24}
+  .trline .lat{margin-left:auto;color:var(--faint)}
+  .trline .route{color:var(--text)}
+
+  /* ---------- context menu ---------- */
+  #ctx{
+    position:fixed;z-index:100;display:none;min-width:170px;background:var(--panel2);
+    border:1px solid var(--hover-border);border-radius:6px;padding:4px;
+    box-shadow:0 10px 28px rgba(0,0,0,.65);
+  }
+  #ctx.open{display:block}
+  .ctx-item{display:flex;gap:8px;align-items:center;padding:6px 9px;border-radius:4px;font-size:12px;cursor:pointer}
+  .ctx-item:hover{background:rgba(255,102,0,.12)}
+  .ctx-item .k{margin-left:auto;font:9px var(--mono);color:var(--faint)}
+  .ctx-item.danger{color:var(--error)}
+  .ctx-item.danger:hover{background:rgba(255,77,77,.12)}
+  .ctx-sep{height:1px;background:var(--border);margin:4px 6px}
+
+  /* ---------- confirm popover ---------- */
+  #confirm{
+    position:fixed;z-index:110;display:none;width:230px;background:var(--panel2);
+    border:1px solid var(--hover-border);border-radius:6px;padding:12px;
+    box-shadow:0 10px 28px rgba(0,0,0,.65);
+  }
+  #confirm.open{display:block}
+  #confirm .q{font-size:12px;margin-bottom:10px}
+  #confirm .q b{color:var(--error)}
+  #confirm .btns{display:flex;gap:8px;justify-content:flex-end}
+  #confirm button{font-size:11.5px;border:1px solid var(--border);border-radius:5px;padding:4px 10px;color:var(--muted)}
+  #confirm button:hover{color:var(--text);border-color:var(--hover-border)}
+  #confirm .yes{color:var(--error)!important;border-color:rgba(255,77,77,.5)!important}
+
+  /* ---------- toast ---------- */
+  #toasts{position:fixed;right:16px;bottom:16px;z-index:120;display:flex;flex-direction:column;gap:8px}
+  .toast{
+    background:var(--panel2);border:1px solid var(--hover-border);border-left:2px solid var(--primary);
+    border-radius:6px;padding:8px 12px;font-size:12px;box-shadow:0 8px 20px rgba(0,0,0,.5);
+    animation:tin .18s ease;max-width:300px;
+  }
+  .toast.ok{border-left-color:var(--positive)}
+  .toast.err{border-left-color:var(--error)}
+  @keyframes tin{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- full-width top bar, omnibar centered -->
+  <div id="topbar">
+    <div id="brand">
+      <div class="logo">m</div>
+      <span class="name">meept</span><span class="env">gui · local</span>
+    </div>
+    <div id="omnibar-wrap">
+      <div id="omnibar">
+        <span class="omni-ico">⌕</span>
+        <input id="omni-input" placeholder="Search sessions, jump to project, run a command…" autocomplete="off" spellcheck="false">
+        <span id="omni-kbd">⌘K</span>
+        <div id="omni-pop"></div>
+      </div>
+    </div>
+    <div id="top-right">
+      <span class="top-stat"><span class="dot running" style="width:6px;height:6px"></span><b id="stat-running">0</b> running</span>
+      <span class="top-stat"><b id="stat-review">0</b> review</span>
+      <button class="icon-btn" id="drawer-toggle" title="Toggle context drawer (⌘/)">◧</button>
+      <button class="icon-btn" id="clock">--:--</button>
+    </div>
+  </div>
+
+  <div id="main">
+
+    <!-- rail -->
+    <div id="rail">
+      <div class="rail-item active" data-view="chat"><span class="ric">✉</span><span class="rlab">sessions</span><span class="badge" id="rail-session-badge">14</span></div>
+      <div class="rail-item" data-rail="plans"><span class="ric">▤</span><span class="rlab">plans</span></div>
+      <div class="rail-item" data-view="board" id="rail-tasks"><span class="ric">☑</span><span class="rlab">tasks</span></div>
+      <div class="rail-item" data-rail="agents"><span class="ric">◍</span><span class="rlab">agents</span></div>
+      <div class="rail-item" data-rail="overwatch"><span class="ric">◎</span><span class="rlab">overwatch</span></div>
+      <div class="rail-item" data-rail="queue"><span class="ric">≡</span><span class="rlab">queue</span></div>
+      <div class="rail-item" data-rail="automations"><span class="ric">⚡</span><span class="rlab">automat.</span></div>
+      <div class="rail-spacer"></div>
+      <div class="rail-item" data-rail="settings"><span class="ric">⚙</span><span class="rlab">settings</span></div>
+    </div>
+
+    <!-- session column -->
+    <div id="col">
+      <div id="colhead">
+        <span class="t">sessions</span><span class="count" id="col-count">14</span>
+        <span class="grow"></span>
+        <button id="chev" title="Collapse column"><span class="glyph">«</span></button>
+      </div>
+      <button id="chev-strip" title="Expand column"><span>»</span></button>
+      <div class="col-body" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div id="pills">
+          <button class="pill on" data-f="all">all<span class="n" id="n-all"></span></button>
+          <button class="pill" data-f="active">active<span class="n" id="n-active"></span></button>
+          <button class="pill" data-f="review">needs review<span class="n" id="n-review"></span></button>
+        </div>
+        <div id="list"></div>
+        <div id="colfoot"><button id="newbtn">+ new session</button></div>
+      </div>
+    </div>
+
+    <!-- center: chat -->
+    <div id="center">
+      <div id="chat" class="on" style="flex-direction:column">
+        <div id="chathead">
+          <span class="title" id="ch-title">—</span>
+          <span class="proj" id="ch-proj">—</span>
+          <span class="state-chip ok" id="ch-state">ok</span>
+          <span class="meta" id="ch-meta">—</span>
+        </div>
+        <div id="bubbles" style="flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:14px"></div>
+        <div id="chatinput">
+          <input id="ci" placeholder="Message this session…  (/ for commands)">
+          <button id="send">send</button>
+        </div>
+      </div>
+
+      <!-- center: cross-session task board (tasks rail slot) -->
+      <div id="board">
+        <div id="boardhead">
+          <span class="t">task board</span>
+          <span class="scope" id="board-scope">project: meept</span>
+          <span class="why" id="board-why">scope follows the selected session's project</span>
+        </div>
+        <div id="cols"></div>
+      </div>
+    </div>
+
+    <!-- context drawer (replaces the modal in 103-style variants) -->
+    <div id="drawer">
+      <div id="drawerhead">
+        <span class="t" id="dw-title">—</span>
+        <button class="icon-btn" id="dw-close" title="Close drawer">✕</button>
+      </div>
+      <div id="dtabs">
+        <button class="dtab on" data-tab="session">session</button>
+        <button class="dtab" data-tab="tasks">tasks</button>
+        <button class="dtab" data-tab="plans">plans</button>
+        <button class="dtab" data-tab="trace">trace</button>
+      </div>
+      <div id="dbody"></div>
+    </div>
+
+  </div>
+</div>
+
+<div id="ctx"></div>
+<div id="confirm">
+  <div class="q">Delete session <b id="cf-name"></b>? This is a feint — nothing is really deleted.</div>
+  <div class="btns"><button id="cf-no">cancel</button><button class="yes" id="cf-yes">delete</button></div>
+</div>
+<div id="toasts"></div>
+
+<script>
+'use strict';
+/* ================= data ================= */
+const SESSIONS = [
+  {id:'ses_a41f', name:'auth-token-refresh', project:'meept', state:'error', msgs:42, last:'3m ago', review:true, origin:'agent', created:'2026-12-21', model:'glm-5.3-flash', tokens:'184.2k',
+   tasks:[['rotate refresh tokens for gui ws','done'],['backfill token table migration','failed'],['add expiry telemetry counter','running'],['regression: reauth loop on 401','queued']],
+   plans:[['token-refresh hardening plan','6 steps · step 4 running']],
+   trace:[['route','planner → glm-5.3-flash','412ms'],['route','coder → glm-5.3-flash','1.8s'],['route','review → glm-5.3-flash','640ms'],['route','tool:hermes.patch → local','88ms']]},
+  {id:'ses_b7c2', name:'session-column-cleanup', project:'meept', state:'running', msgs:17, last:'just now', review:false, origin:'human', created:'2026-12-24', model:'glm-5.3-flash', tokens:'41.7k',
+   tasks:[['dedupe session_column.dart providers','done'],['drop legacy SessionPickerModal path','running'],['golden update: chat_column.txt','queued']],
+   plans:[['column consolidation plan','4 steps · step 2 running']],
+   trace:[['route','planner → glm-5.3-flash','388ms'],['route','coder → glm-5.3-flash','2.1s']]},
+  {id:'ses_c03d', name:'rail-icons-pass', project:'meept', state:'ok', msgs:9, last:'1h ago', review:false, origin:'human', created:'2026-12-23', model:'glm-5.3-flash', tokens:'12.4k',
+   tasks:[['pick icon set for 7 rail sections','done'],['hover state pass on rail items','done']],
+   plans:[['rail polish micro-plan','3 steps · done']],
+   trace:[['route','planner → glm-5.3-flash','301ms'],['route','coder → glm-5.3-flash','980ms']]},
+  {id:'ses_d9e1', name:'dispatch-trace-spike', project:'meept', state:'ok', msgs:64, last:'4h ago', review:true, origin:'agent', created:'2026-12-18', model:'glm-5.3-flash', tokens:'402.9k',
+   tasks:[['instrument C5 dispatch endpoint','done'],['trace popover latency budget','done'],['wire trace into session detail','done'],['doc: trace field glossary','queued'],['spike: otel export option','failed']],
+   plans:[['dispatch observability plan','9 steps · step 7 running'],['otel spike plan','2 steps · parked']],
+   trace:[['route','planner → glm-5.3-flash','355ms'],['route','coder → glm-5.3-flash','1.4s'],['route','tool:web_search → remote','620ms'],['route','review → glm-5.3-flash','590ms'],['route','tool:terminal → local','41ms']]},
+  {id:'ses_e55a', name:'ws-reconnect-hardening', project:'meept', state:'running', msgs:31, last:'12m ago', review:false, origin:'voice', created:'2026-12-22', model:'glm-5.3-flash', tokens:'96.3k',
+   tasks:[['exponential backoff on drop','done'],['jitter to avoid thundering herd','running'],['reconnect e2e test','queued']],
+   plans:[['ws resilience plan','5 steps · step 2 running']],
+   trace:[['route','planner → glm-5.3-flash','402ms'],['route','coder → glm-5.3-flash','1.2s']]},
+  {id:'ses_f18b', name:'state-sweep-oh', project:'strategist-usa', state:'ok', msgs:22, last:'2h ago', review:false, origin:'agent', created:'2026-12-20', model:'glm-5.3-flash', tokens:'77.8k',
+   tasks:[['OH precinct shapefile ingest','done'],['county crosswalk validation','done'],['gap report for 3 counties','queued']],
+   plans:[['ohio sweep plan','7 steps · step 5 running']],
+   trace:[['route','planner → glm-5.3-flash','366ms'],['route','coder → glm-5.3-flash','2.4s'],['route','tool:terminal → local','3.1s']]},
+  {id:'ses_g44c', name:'county-fips-loader', project:'strategist-usa', state:'error', msgs:58, last:'6h ago', review:true, origin:'human', created:'2026-12-16', model:'glm-5.3-flash', tokens:'231.5k',
+   tasks:[['parse census FIPS dump','done'],['handle Puerto Rico prefix 72','failed'],['idempotent upsert loader','running']],
+   plans:[['fips loader plan','5 steps · step 3 failed']],
+   trace:[['route','planner → glm-5.3-flash','348ms'],['route','coder → glm-5.3-flash','1.9s'],['route','tool:terminal → local','12.6s'],['route','review → glm-5.3-flash','604ms']]},
+  {id:'ses_h90f', name:'mapbox-style-tuning', project:'strategist-usa', state:'ok', msgs:13, last:'1d ago', review:false, origin:'human', created:'2026-12-19', model:'glm-5.3-flash', tokens:'28.1k',
+   tasks:[['dark basemap contrast pass','done'],['choropleth ramp for turnout','done']],
+   plans:[['map style plan','3 steps · done']],
+   trace:[['route','planner → glm-5.3-flash','297ms'],['route','coder → glm-5.3-flash','1.1s']]},
+  {id:'ses_i27a', name:'precinct-join-audit', project:'strategist-usa', state:'ok', msgs:40, last:'3h ago', review:false, origin:'agent', created:'2026-12-17', model:'glm-5.3-flash', tokens:'151.0k',
+   tasks:[['spatial join QA script','done'],['orphan precinct report','done'],['fix CRS mismatch in 2 counties','done']],
+   plans:[['join audit plan','4 steps · done']],
+   trace:[['route','planner → glm-5.3-flash','321ms'],['route','coder → glm-5.3-flash','1.6s'],['route','tool:terminal → local','8.9s']]},
+  {id:'ses_j63b', name:'eval-run-batch-7', project:'longmemeval', state:'running', msgs:88, last:'just now', review:false, origin:'agent', created:'2026-12-24', model:'glm-5.3-flash', tokens:'512.4k',
+   tasks:[['launch 500-task sweep','done'],['mid-run checkpoint sampler','running'],['aggregate needle scores','queued'],['failure triage queue','queued']],
+   plans:[['batch-7 eval plan','8 steps · step 2 running']],
+   trace:[['route','planner → glm-5.3-flash','380ms'],['route','runner → glm-5.3-flash','22.4s'],['route','tool:terminal → local','45.1s']]},
+  {id:'ses_k81c', name:'needle-metrics-draft', project:'longmemeval', state:'ok', msgs:26, last:'5h ago', review:false, origin:'human', created:'2026-12-21', model:'glm-5.3-flash', tokens:'64.9k',
+   tasks:[['define needle@k metric','done'],['bootstrap CI plots','done']],
+   plans:[['metrics draft plan','3 steps · done']],
+   trace:[['route','planner → glm-5.3-flash','310ms'],['route','coder → glm-5.3-flash','1.3s']]},
+  {id:'ses_l72d', name:'corpus-dedupe-pass', project:'longmemeval', state:'ok', msgs:47, last:'8h ago', review:false, origin:'voice', created:'2026-12-15', model:'glm-5.3-flash', tokens:'188.6k',
+   tasks:[['minhash LSH dedupe','done'],['near-dup threshold sweep','done'],['provenance manifest write','done']],
+   plans:[['corpus hygiene plan','6 steps · done']],
+   trace:[['route','planner → glm-5.3-flash','342ms'],['route','coder → glm-5.3-flash','2.8s'],['route','tool:terminal → local','31.7s']]},
+  {id:'ses_m19e', name:'scratch-voice-test', project:null, state:'ok', msgs:4, last:'2d ago', review:false, origin:'voice', created:'2026-12-23', model:'glm-5.3-flash', tokens:'3.2k',
+   tasks:[['mic latency probe','done']],
+   plans:[], trace:[['route','direct → glm-5.3-flash','240ms']]},
+  {id:'ses_n50f', name:'adhoc-notebook', project:null, state:'ok', msgs:11, last:'30m ago', review:false, origin:'human', created:'2026-12-24', model:'glm-5.3-flash', tokens:'9.8k',
+   tasks:[['sketch consolidation brief notes','done']],
+   plans:[], trace:[['route','direct → glm-5.3-flash','262ms']]},
+];
+
+const CHATS = {
+  ses_c03d:[
+    ['me','human','rail label for the old chat tab — ruling says rename it to "sessions". done?'],
+    ['them','meept','done. rail now reads sessions, icon kept ✉, active state = orange left bar. badge shows open count (14).'],
+    ['me','human','good. keep the column at 288 fixed like gui_shell does today.'],
+    ['them','meept','kept — 288px, collapsible to a chevron strip, same columnOpen provider semantics.'],
+  ],
+  ses_a41f:[
+    ['me','human','the gui got a 401 loop again after token expiry — ws reconnects then immediately re-fails.'],
+    ['them','meept','repro confirmed: refresh call returns 200 but the ws auth frame still carries the OLD token. patch incoming — rotating before the frame is rebuilt.'],
+    ['me','human','that matches the trace: tool:hermes.patch then review at 640ms.'],
+  ],
+  ses_j63b:[
+    ['me','human','batch 7 status?'],
+    ['them','meept','412/500 tasks done, checkpoint sampler running at step 2. needle@k aggregation queued behind it. ETA ~40m.'],
+  ],
+};
+const DEFAULT_CHAT = [
+  ['me','human','picking this session back up — where were we?'],
+  ['them','meept','last turn: plan step was mid-flight, dispatch went planner → coder at 1.8s. detail is in the drawer (session tab), trace under its own tab.'],
+];
+
+/* ================= state ================= */
+const S = {
+  selected:'ses_c03d', colOpen:true, drawerOpen:true, drawerTab:'session',
+  filter:'all', view:'chat', hlTask:null, archived:{}, deleted:{},
+};
+
+/* ================= helpers ================= */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(msg,kind){
+  const t=document.createElement('div');t.className='toast'+(kind?' '+kind:'');t.textContent=msg;
+  $('#toasts').appendChild(t);setTimeout(()=>{t.style.opacity='0';t.style.transition='opacity .3s';setTimeout(()=>t.remove(),320)},2600);
+}
+function live(){return SESSIONS.filter(s=>!S.deleted[s.id])}
+function byId(id){return SESSIONS.find(s=>s.id===id)}
+function groups(){
+  const g={};for(const s of live()){const k=s.project||'ungrouped';(g[k]=g[k]||[]).push(s)}
+  const order=['meept','strategist-usa','longmemeval','ungrouped'];
+  return order.filter(k=>g[k]).map(k=>[k,g[k]]);
+}
+
+/* ================= session list ================= */
+function matches(s){
+  if(S.filter==='active')return s.state==='running';
+  if(S.filter==='review')return s.review;
+  return true;
+}
+function renderCounts(){
+  const L=live();
+  $('#n-all').textContent=L.length;
+  $('#n-active').textContent=L.filter(s=>s.state==='running').length;
+  $('#n-review').textContent=L.filter(s=>s.review).length;
+  $('#col-count').textContent=L.length;
+  $('#rail-session-badge').textContent=L.length;
+  $('#stat-running').textContent=L.filter(s=>s.state==='running').length;
+  $('#stat-review').textContent=L.filter(s=>s.review).length;
+}
+function renderList(){
+  renderCounts();
+  const el=$('#list');let html='';
+  for(const[g,items]of groups()){
+    const vis=items.filter(matches);
+    if(!vis.length)continue;
+    html+=`<div class="grp">${esc(g)}<span class="gc">${vis.length}</span></div>`;
+    for(const s of vis){
+      html+=`<div class="row${s.id===S.selected?' sel':''}${S.archived[s.id]?' archived':''}" data-id="${s.id}">
+        <span class="dot ${s.state}"></span>
+        <div class="row-mid">
+          <div class="row-name" data-name>${esc(s.name)}</div>
+          <div class="row-meta">${s.msgs} msgs<span class="sep"> · </span>${s.last}${s.review?'<span class="sep"> · </span><span style="color:var(--primary)">review</span>':''}</div>
+        </div>
+        ${s.origin?`<span class="tag ${s.origin}">${s.origin}</span>`:''}
+        ${s.review?'<span class="rev" title="needs review"></span>':''}
+        <button class="ibtn" data-info="${s.id}" title="Session detail (opens drawer)">i</button>
+      </div>`;
+    }
+  }
+  el.innerHTML=html||'<div style="padding:16px;color:var(--faint);font-size:12px">no sessions match this filter</div>';
+}
+
+/* ================= chat ================= */
+function renderChat(){
+  const s=byId(S.selected);
+  $('#ch-title').textContent=s.name;
+  $('#ch-proj').textContent=s.project||'ungrouped';
+  const st=$('#ch-state');st.textContent=s.state;st.className='state-chip '+s.state;
+  $('#ch-meta').textContent=`${s.msgs} msgs · ${s.last} · ${s.model}`;
+  const msgs=CHATS[s.id]||DEFAULT_CHAT;
+  $('#bubbles').innerHTML=msgs.map(([side,who,body])=>`
+    <div class="bub ${side}${who==='meept'?' agent':''}">
+      <span class="who">${who}</span>
+      <div class="body">${esc(body)}</div>
+      ${who==='meept'?'<span class="trace-note">⌁ dispatch: planner → '+s.model+'</span>':''}
+    </div>`).join('');
+  $('#bubbles').scrollTop=1e9;
+}
+
+/* ================= drawer ================= */
+function renderDrawer(){
+  const s=byId(S.selected);
+  $('#dw-title').textContent=s.name;
+  $$('.dtab').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.drawerTab));
+  const b=$('#dbody');
+  if(S.drawerTab==='session'){
+    b.innerHTML=`
+    <div class="dsec"><h5>overview</h5>
+      <div class="kv"><span class="k">id</span><span class="v">${s.id}</span></div>
+      <div class="kv"><span class="k">created</span><span class="v">${s.created}</span></div>
+      <div class="kv"><span class="k">project</span><span class="v">${esc(s.project||'ungrouped')}</span></div>
+      <div class="kv"><span class="k">origin</span><span class="v">${s.origin||'—'}</span></div>
+      <div class="kv"><span class="k">model</span><span class="v">${s.model}</span></div>
+      <div class="kv"><span class="k">token cost</span><span class="v">${s.tokens}</span></div>
+      <div class="kv"><span class="k">run state</span><span class="v dim">${s.state}${s.review?' · needs review':''}</span></div>
+      <div class="kv"><span class="k">messages</span><span class="v">${s.msgs} · ${s.last}</span></div>
+    </div>
+    <div class="dsec"><h5>tasks <span style="color:var(--faint)">(${s.tasks.length}) — session-scoped</span></h5>
+      ${s.tasks.map((t,i)=>`<div class="trow" data-dtask="${s.id}:${i}"><span class="tn">${esc(t[0])}</span><span class="chip ${t[1]}">${t[1]}</span></div>`).join('')||'<div style="color:var(--faint);font-size:11px">no tasks</div>'}
+    </div>
+    <div class="dsec"><h5>plans</h5>
+      ${s.plans.map(p=>`<div class="plan"><div class="pn">${esc(p[0])}</div><div class="pm">${esc(p[1])}</div></div>`).join('')||'<div style="color:var(--faint);font-size:11px">no plans</div>'}
+    </div>
+    <div class="dsec"><h5>dispatch trace <span style="color:var(--faint)">(latest)</span></h5>
+      ${s.trace.map(t=>`<div class="trline"><span>${esc(t[0])}</span><span class="route">${esc(t[1])}</span><span class="lat">${esc(t[2])}</span></div>`).join('')}
+    </div>`;
+  }else if(S.drawerTab==='tasks'){
+    // per-session task list (ruling 3) — cross-session view lives on the board
+    b.innerHTML=`<div class="dsec"><h5>tasks · ${esc(s.name)}</h5>
+      ${s.tasks.map((t,i)=>`<div class="trow" data-dtask="${s.id}:${i}" data-hl="${s.id}:${i}"><span class="tn">${esc(t[0])}</span><span class="chip ${t[1]}">${t[1]}</span></div>`).join('')||'<div style="color:var(--faint);font-size:11px">no tasks</div>'}
+    </div>
+    <div style="font:10px var(--mono);color:var(--faint);padding-top:4px">cross-session board → rail ▸ tasks (scoped to ${esc(s.project||'ungrouped')})</div>`;
+  }else if(S.drawerTab==='plans'){
+    b.innerHTML=`<div class="dsec"><h5>plans · ${esc(s.name)}</h5>
+      ${s.plans.map(p=>`<div class="plan"><div class="pn">${esc(p[0])}</div><div class="pm">${esc(p[1])}</div></div>`).join('')||'<div style="color:var(--faint);font-size:11px">no plans for this session</div>'}
+    </div>`;
+  }else{
+    b.innerHTML=`<div class="dsec"><h5>dispatch trace · ${esc(s.name)}</h5>
+      ${s.trace.map(t=>`<div class="trline"><span>${esc(t[0])}</span><span class="route">${esc(t[1])}</span><span class="lat">${esc(t[2])}</span></div>`).join('')}
+    </div>
+    <div style="font:10px var(--mono);color:var(--faint)">same C5 endpoint the chat bubble popover uses</div>`;
+  }
+  applyTaskHl();
+}
+function openDrawer(tab){
+  S.drawerOpen=true;$('#drawer').classList.remove('closed');
+  if(tab)S.drawerTab=tab;
+  renderDrawer();
+}
+
+/* task highlight (drawer task click <-> board card) */
+function applyTaskHl(){
+  $$('.trow,.card').forEach(el=>el.classList.toggle('hl',el.dataset.hl===S.hlTask));
+}
+function highlightTask(key,label){
+  S.hlTask=key;applyTaskHl();
+  // ensure the drawer tasks tab is visible & scrolled to it
+  openDrawer('tasks');
+  requestAnimationFrame(()=>{
+    const el=$(`.trow[data-hl="${CSS.escape(key)}"]`);
+    if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
+  });
+}
+
+/* ================= board (tasks rail slot) ================= */
+function renderBoard(){
+  const s=byId(S.selected);
+  const proj=s.project;
+  $('#board-scope').textContent='project: '+(proj||'all (ungrouped selected)');
+  $('#board-why').textContent=proj
+    ?`cross-session board · filtered to "${proj}" via selected session`
+    :'selected session is ungrouped — showing grouped projects';
+  const buckets={queued:[],running:[],done:[],failed:[]};
+  for(const ss of live()){
+    if(proj&&ss.project!==proj)continue;
+    if(!proj&&ss.project===null&&ss.id!==s.id)continue;
+    ss.tasks.forEach((t,i)=>buckets[t[1]].push({name:t[0],st:t[1],ses:ss}));
+  }
+  $('#cols').innerHTML=['queued','running','done','failed'].map(col=>`
+    <div class="bcol ${col}"><h4>${col} <span class="n">${buckets[col].length}</span></h4>
+      ${buckets[col].map(c=>`<div class="card" data-hl="${c.ses.id}:${bucketIdx(c)}" data-jump="${c.ses.id}" title="Open session in drawer">
+        <div class="cn">${esc(c.name)}</div>
+        <div class="cs"><b>${esc(c.ses.name)}</b> · ${c.ses.last}</div>
+      </div>`).join('')||'<div style="color:var(--faint);font-size:10.5px">empty</div>'}
+    </div>`).join('');
+  applyTaskHl();
+}
+function bucketIdx(c){
+  // index of task within its session's array (stable key for highlight sync)
+  return c.ses.tasks.findIndex(t=>t[0]===c.name&&t[1]===c.st);
+}
+
+/* ================= selection ================= */
+function select(id,opts={}){
+  S.selected=id;
+  renderList();renderChat();renderDrawer();
+  if(S.view==='board')renderBoard();
+  if(opts.flash){
+    const row=$(`.row[data-id="${id}"]`);
+    if(row){row.classList.add('flash');row.scrollIntoView({block:'nearest'});setTimeout(()=>row.classList.remove('flash'),1100)}
+  }
+}
+
+/* ================= context menu ================= */
+const ctx=$('#ctx');
+let ctxFor=null;
+function openCtx(x,y,id){
+  ctxFor=id;
+  const s=byId(id);
+  ctx.innerHTML=`
+    <div class="ctx-item" data-act="detail">Open detail<span class="k">i</span></div>
+    <div class="ctx-item" data-act="rename">Rename…<span class="k">F2</span></div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item" data-act="archive">${S.archived[id]?'Unarchive':'Archive'}</div>
+    <div class="ctx-item" data-act="copy">Copy id<span class="k">${s.id}</span></div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item danger" data-act="delete">Delete…<span class="k">⌫</span></div>`;
+  ctx.classList.add('open');
+  const r=ctx.getBoundingClientRect();
+  ctx.style.left=Math.min(x,innerWidth-r.width-8)+'px';
+  ctx.style.top=Math.min(y,innerHeight-r.height-8)+'px';
+}
+function closeCtx(){ctx.classList.remove('open');ctxFor=null}
+ctx.addEventListener('click',e=>{
+  const it=e.target.closest('.ctx-item');if(!it||!ctxFor)return;
+  const id=ctxFor;closeCtx();
+  const act=it.dataset.act;
+  if(act==='detail'){select(id);openDrawer('session')}
+  else if(act==='rename')startRename(id);
+  else if(act==='archive'){
+    S.archived[id]=!S.archived[id];renderList();
+    toast(S.archived[id]?`archived "${byId(id).name}" (feint — restored on unarchive)`:`unarchived "${byId(id).name}"`,'ok');
+  }
+  else if(act==='copy'){
+    (navigator.clipboard?navigator.clipboard.writeText(id):Promise.reject()).then(()=>toast(`copied ${id}`,'ok')).catch(()=>toast(`id: ${id}`));
+  }
+  else if(act==='delete')openConfirm(id);
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))closeCtx();if(!e.target.closest('#ctx')&&!e.target.closest('#confirm'))closeConfirm()});
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('.row'))closeCtx()});
+
+/* rename (real DOM mutation) */
+function startRename(id){
+  const row=$(`.row[data-id="${id}"] .row-name`);if(!row)return;
+  const s=byId(id);
+  row.innerHTML=`<input value="${esc(s.name)}" spellcheck="false">`;
+  const inp=row.querySelector('input');inp.focus();inp.select();
+  let done=false;
+  const commit=ok=>{
+    if(done)return;done=true;
+    if(ok&&inp.value.trim())s.name=inp.value.trim();
+    renderList();renderChat();if(S.drawerOpen)renderDrawer();
+    if(ok)toast(`renamed → "${s.name}"`,'ok');
+  };
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='Enter')commit(true);
+    else if(e.key==='Escape')commit(false);
+    e.stopPropagation();
+  });
+  inp.addEventListener('blur',()=>commit(true));
+}
+
+/* delete confirm */
+const cf=$('#confirm');let cfFor=null;
+function openConfirm(id){cfFor=id;$('#cf-name').textContent='"'+byId(id).name+'"';
+  cf.classList.add('open');
+  const r=cf.getBoundingClientRect();
+  cf.style.left=Math.max(8,innerWidth/2-r.width/2)+'px';cf.style.top=(innerHeight-r.height-90)+'px';}
+function closeConfirm(){cf.classList.remove('open');cfFor=null}
+$('#cf-no').addEventListener('click',closeConfirm);
+$('#cf-yes').addEventListener('click',()=>{
+  if(cfFor){S.deleted[cfFor]=true;
+    if(S.selected===cfFor){const rest=live();if(rest.length)select(rest[0].id)}
+    else{renderList();renderBoard()}
+    toast(`deleted "${byId(cfFor).name}" (feint — data untouched)`,'err');}
+  closeConfirm();
+});
+
+/* ================= list events ================= */
+$('#list').addEventListener('click',e=>{
+  const ib=e.target.closest('.ibtn');
+  if(ib){e.stopPropagation();select(ib.dataset.info);openDrawer('session');return}
+  const row=e.target.closest('.row');
+  if(row)select(row.dataset.id);
+});
+$('#list').addEventListener('contextmenu',e=>{
+  const row=e.target.closest('.row');if(!row)return;
+  e.preventDefault();select(row.dataset.id);openCtx(e.clientX,e.clientY,row.dataset.id);
+});
+
+/* filter pills */
+$('#pills').addEventListener('click',e=>{
+  const p=e.target.closest('.pill');if(!p)return;
+  S.filter=p.dataset.f;
+  $$('.pill').forEach(b=>b.classList.toggle('on',b===p));
+  renderList();
+});
+
+/* column collapse */
+function setCol(open){
+  S.colOpen=open;$('#col').classList.toggle('collapsed',!open);
+}
+$('#chev').addEventListener('click',()=>setCol(false));
+$('#chev-strip').addEventListener('click',()=>setCol(true));
+
+/* drawer tabs + close */
+$('#dtabs').addEventListener('click',e=>{
+  const t=e.target.closest('.dtab');if(!t)return;
+  S.drawerTab=t.dataset.tab;renderDrawer();
+});
+$('#dw-close').addEventListener('click',()=>{S.drawerOpen=false;$('#drawer').classList.add('closed')});
+$('#drawer-toggle').addEventListener('click',()=>{
+  S.drawerOpen=!S.drawerOpen;$('#drawer').classList.toggle('closed',!S.drawerOpen);
+  if(S.drawerOpen)renderDrawer();
+});
+
+/* drawer task click -> highlight */
+$('#dbody').addEventListener('click',e=>{
+  const t=e.target.closest('.trow');if(!t)return;
+  highlightTask(t.dataset.dtask);
+});
+
+/* rail */
+$$('.rail-item').forEach(el=>el.addEventListener('click',()=>{
+  if(el.dataset.view){
+    S.view=el.dataset.view;
+    $$('.rail-item').forEach(x=>x.classList.toggle('active',x===el));
+    $('#chat').classList.toggle('on',S.view==='chat');
+    $('#board').classList.toggle('on',S.view==='board');
+    if(S.view==='board')renderBoard();
+  }else{
+    toast(el.dataset.rail+': outside this mockup — consolidation scopes sessions + tasks');
+  }
+}));
+
+/* board card click -> jump to session, highlight task */
+$('#cols').addEventListener('click',e=>{
+  const c=e.target.closest('.card');if(!c)return;
+  select(c.dataset.jump);
+  highlightTask(c.dataset.hl);
+});
+
+/* new session feint */
+$('#newbtn').addEventListener('click',()=>toast('new session: armed createSessionRequestProvider (feint)'));
+
+/* ================= omnibar ================= */
+const oi=$('#omni-input'),op=$('#omni-pop');
+let omniItems=[],omniSel=0;
+function omniIndex(q){
+  const L=live();const items=[];
+  const ql=q.toLowerCase();
+  // actions (always offered on empty query too)
+  const ACTIONS=[
+    ['toggle session column',()=>setCol(!S.colOpen)],
+    ['toggle context drawer',()=>$('#drawer-toggle').click()],
+    ['filter: needs review',()=>{setFilter('review')}],
+    ['filter: all sessions',()=>{setFilter('all')}],
+    ['open task board',()=>{$('#rail-tasks').click()}],
+    ['back to chat view',()=>{$$('.rail-item')[0].click()}],
+  ];
+  // sessions first (primary intent), then projects, then actions
+  for(const s of L)if(!ql||s.name.toLowerCase().includes(ql)||s.id.includes(ql))
+    items.push({kind:'session',label:s.name,sub:(s.project||'ungrouped')+' · '+s.state,dot:s.state,run:()=>{select(s.id,{flash:true});openDrawer('session')}});
+  const projs={};for(const s of L)if(s.project&&!projs[s.project])projs[s.project]=s;
+  for(const[p,first]of Object.entries(projs))
+    if(ql&&p.includes(ql)&&!L.some(s=>s.name.toLowerCase().includes(ql)||s.id.includes(ql)))
+      items.push({kind:'project',label:p,sub:'jump to '+first.name,run:()=>{select(first.id,{flash:true});openDrawer('session')}});
+  for(const[a,fn]of ACTIONS)if(ql&&a.includes(ql))items.push({kind:'action',label:a,run:fn});
+  return items.slice(0,12);
+}
+function setFilter(f){
+  S.filter=f;
+  $$('.pill').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
+  renderList();
+}
+function renderOmni(){
+  if(!omniItems.length){op.innerHTML='<div class="omni-empty">no matches — try a session name, project, or command</div>';return}
+  let html='',lastKind='';
+  omniItems.forEach((it,i)=>{
+    if(it.kind!==lastKind){html+=`<div class="omni-group">${it.kind}s</div>`;lastKind=it.kind}
+    html+=`<div class="omni-item${i===omniSel?' sel':''}" data-i="${i}">
+      ${it.dot?`<span class="dot ${it.dot}"></span>`:'<span style="width:7px"></span>'}
+      <span>${esc(it.label)}</span>${it.sub?`<span class="sub">${esc(it.sub)}</span>`:''}
+      <span class="kind">${it.kind}</span></div>`;
+  });
+  op.innerHTML=html;
+}
+function openOmni(){
+  omniItems=omniIndex(oi.value.trim());omniSel=0;renderOmni();op.classList.add('open');
+}
+function closeOmni(){op.classList.remove('open')}
+oi.addEventListener('focus',openOmni);
+oi.addEventListener('input',openOmni);
+oi.addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){e.preventDefault();omniSel=Math.min(omniSel+1,omniItems.length-1);renderOmni()}
+  else if(e.key==='ArrowUp'){e.preventDefault();omniSel=Math.max(omniSel-1,0);renderOmni()}
+  else if(e.key==='Enter'){e.preventDefault();const it=omniItems[omniSel];if(it){closeOmni();oi.value='';oi.blur();it.run()}}
+  else if(e.key==='Escape'){closeOmni();oi.blur()}
+});
+op.addEventListener('click',e=>{
+  const el=e.target.closest('.omni-item');if(!el)return;
+  const it=omniItems[+el.dataset.i];closeOmni();oi.blur();it.run();
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#omnibar'))closeOmni()});
+
+/* ================= keyboard ================= */
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'&&e.target.id!=='omni-input')return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();oi.focus();oi.select();openOmni()}
+  else if((e.metaKey||e.ctrlKey)&&e.key==='/'){e.preventDefault();$('#drawer-toggle').click()}
+  else if(e.key==='Escape'){closeCtx();closeConfirm();closeOmni()}
+});
+
+/* ================= clock ================= */
+function tick(){const d=new Date();$('#clock').textContent=d.toTimeString().slice(0,5)}
+tick();setInterval(tick,15000);
+
+/* ================= boot ================= */
+renderList();renderChat();renderDrawer();renderBoard();
+setTimeout(()=>toast('⌘K omnibar · right-click rows · "i" opens the drawer — one surface, three entries','ok'),600);
+</script>
+</body>
+</html>

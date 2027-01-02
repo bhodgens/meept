@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>meetplanner — plans · three-pane gantt</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-h:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --accent:#ff6600; --positive:#00ffaa; --error:#ff4d4d; --running:#ffcc00;
+    --radius:6px;
+    --mono:ui-monospace,'sf mono',menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1100px 500px at 70% -10%, rgba(255,255,255,.03), transparent 60%),
+      radial-gradient(900px 600px at 10% 110%, rgba(255,255,255,.02), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font:12px/1.45 system-ui,-apple-system,sans-serif;
+    overflow:hidden;
+  }
+  .app{display:flex;height:100vh}
+
+  /* ---- rail ---- */
+  .rail{width:68px;flex:none;background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:4px}
+  .rail .logo{font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:1px;margin-bottom:14px}
+  .rail-item{width:100%;display:flex;flex-direction:column;align-items:center;gap:3px;
+    padding:8px 0;color:var(--faint);cursor:pointer;position:relative;text-decoration:none}
+  .rail-item .ic{font-size:15px;line-height:1}
+  .rail-item .lb{font-size:9px;letter-spacing:.4px}
+  .rail-item:hover{color:var(--muted)}
+  .rail-item.active{color:var(--text)}
+  .rail-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent)}
+  .rail-item .key{font-family:var(--mono);font-size:8px;color:var(--faint);border:1px solid var(--border);border-radius:3px;padding:0 3px}
+  .rail-spacer{flex:1}
+
+  /* ---- panes ---- */
+  .projects-pane{width:212px;flex:none;background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;overflow-y:auto}
+  .pane-h{font-size:10px;letter-spacing:1.2px;color:var(--muted);padding:12px 12px 8px;text-transform:lowercase}
+  .proj{padding:10px 12px;border-top:1px solid var(--border);cursor:pointer;position:relative}
+  .proj:hover{background:var(--panel2)}
+  .proj.active{background:var(--panel2)}
+  .proj.active::before{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
+  .proj-name{font-family:var(--mono);font-size:12px;color:var(--text)}
+  .proj.active .proj-name{color:var(--accent)}
+  .proj-sub{color:var(--muted);font-size:10px;margin-top:2px}
+  .proj-stats{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--muted)}
+  .proj-stats b{color:var(--text);font-weight:600}
+  .proj-bar{height:3px;background:rgba(255,255,255,.06);border-radius:2px;margin-top:7px;overflow:hidden}
+  .proj-bar i{display:block;height:100%;background:var(--positive)}
+  .proj-dots{display:flex;gap:4px;margin-top:7px;align-items:center}
+  .dot{width:6px;height:6px;border-radius:50%}
+  .proj-dots .n{font-family:var(--mono);font-size:9px;color:var(--faint)}
+
+  /* ---- chart pane ---- */
+  .chart-pane{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+  .chart-head{padding:10px 14px 0;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .chart-title{font-family:var(--mono);font-size:15px;color:var(--accent)}
+  .chart-sub{color:var(--muted);font-size:11px}
+  .totals{display:flex;gap:14px;margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .totals b{color:var(--text);font-weight:600}
+  .chart-tools{display:flex;align-items:center;gap:10px;padding:8px 14px 10px;flex-wrap:wrap}
+  .seg{display:flex;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+  .seg button{background:transparent;border:none;color:var(--muted);font:11px system-ui;
+    padding:5px 12px;cursor:pointer;text-transform:lowercase;border-right:1px solid var(--border)}
+  .seg button:last-child{border-right:none}
+  .seg button:hover{color:var(--text);background:var(--panel2)}
+  .seg button.on{background:var(--panel2);color:var(--accent)}
+  .filt{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+  select{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);
+    font:11px system-ui;padding:4px 8px;outline:none;text-transform:lowercase}
+  select:hover{border-color:var(--border-h)}
+  .hint{margin-left:auto;color:var(--faint);font-family:var(--mono);font-size:10px}
+
+  .chart-scroll{flex:1;overflow:auto;padding:0 14px 14px;min-height:0}
+  .chart{min-width:640px}
+  .axis{position:relative;height:22px;margin-left:188px;border-bottom:1px solid var(--border)}
+  .axis .tick{position:absolute;top:4px;transform:translateX(-50%);font-family:var(--mono);font-size:9px;color:var(--faint)}
+  .rows{position:relative}
+  .lanebg{position:absolute;left:188px;right:0;top:0;bottom:0;pointer-events:none;
+    background-image:linear-gradient(to right, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size:calc(100% / 30) 100%}
+  .row{display:flex;align-items:stretch;border-top:1px solid rgba(255,255,255,.03);cursor:pointer}
+  .row:hover .rowlabel{color:var(--text)}
+  .row.sel{background:rgba(255,102,0,.06);outline:1px solid rgba(255,102,0,.35);outline-offset:-1px}
+  .row.phase-row{cursor:default}
+  .rowlabel{width:188px;flex:none;padding:8px 10px 8px 4px;display:flex;align-items:center;gap:6px;overflow:hidden}
+  .rowlabel .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted)}
+  .row.sel .rowlabel .nm{color:var(--text)}
+  .rowlabel .chev{flex:none;width:14px;text-align:center;color:var(--faint);font-size:9px;cursor:pointer}
+  .rowlabel .chev:hover{color:var(--accent)}
+  .rowlabel .st{flex:none;width:7px;height:7px;border-radius:50%}
+  .lane{flex:1;position:relative;min-height:32px}
+  .row.phase-row .lane{min-height:24px}
+  .bar{position:absolute;top:8px;height:16px;border-radius:3px;background:rgba(255,255,255,.10);
+    border:1px solid var(--border-h);overflow:hidden;cursor:pointer}
+  .row.phase-row .bar{top:5px;height:13px}
+  .bar .fill{position:absolute;left:0;top:0;bottom:0;opacity:.85}
+  .bar .lbl{position:absolute;left:6px;top:0;line-height:14px;font-family:var(--mono);font-size:9px;color:var(--text);
+    white-space:nowrap;text-shadow:0 0 3px rgba(0,0,0,.9)}
+  .bar.projected{border-style:dashed}
+  .bar.sel{box-shadow:0 0 0 1px var(--accent)}
+  .bar:hover{border-color:var(--accent)}
+  .pbar-tag{position:absolute;top:7px;font-family:var(--mono);font-size:9px;color:var(--faint);line-height:18px}
+  svg.deps{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+  svg.deps path{fill:none;stroke:var(--accent);stroke-width:1.2;opacity:.9}
+  svg.deps polygon{fill:var(--accent);opacity:.9}
+  .empty{padding:40px;text-align:center;color:var(--faint)}
+
+  /* ---- detail pane ---- */
+  .detail{width:330px;flex:none;background:var(--panel);border-left:1px solid var(--border);
+    display:flex;flex-direction:column;transition:width .18s ease;overflow:hidden;position:relative}
+  .detail.collapsed{width:26px}
+  .detail .chevbtn{position:absolute;top:8px;right:8px;z-index:3;background:var(--panel2);
+    border:1px solid var(--border);color:var(--muted);border-radius:4px;width:18px;height:18px;
+    font-size:9px;cursor:pointer;line-height:1}
+  .detail .chevbtn:hover{color:var(--accent);border-color:var(--border-h)}
+  .detail.collapsed .detail-body{display:none}
+  .detail.collapsed .vlabel{display:block}
+  .vlabel{display:none;position:absolute;top:40px;left:0;right:0;text-align:center;
+    writing-mode:vertical-rl;font-size:10px;letter-spacing:2px;color:var(--faint)}
+  .detail-body{overflow-y:auto;padding:12px 14px 16px}
+  .d-head{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .d-title{font-family:var(--mono);font-size:14px;color:var(--accent);flex:1;min-width:0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{font-size:9px;letter-spacing:.5px;border:1px solid;border-radius:10px;padding:1px 8px;text-transform:lowercase;white-space:nowrap}
+  .d-prog{display:flex;align-items:center;gap:8px;margin:10px 0 2px}
+  .d-prog .track{flex:1;height:5px;background:rgba(255,255,255,.06);border-radius:3px;overflow:hidden}
+  .d-prog .track i{display:block;height:100%}
+  .d-prog .pct{font-family:var(--mono);font-size:11px}
+  .d-desc{color:var(--muted);font-size:11px;margin:8px 0 10px}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border:1px solid var(--border);
+    border-radius:var(--radius);background:var(--panel2);padding:8px 10px;margin-bottom:12px}
+  .meta div{font-family:var(--mono);font-size:10px;color:var(--muted)}
+  .meta b{color:var(--text);font-weight:600}
+  .sec{font-size:10px;letter-spacing:1.2px;color:var(--muted);margin:12px 0 6px}
+  .phase{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel2);margin-bottom:6px;overflow:hidden}
+  .phase-h{display:flex;align-items:center;gap:7px;padding:6px 8px;cursor:pointer}
+  .phase-h:hover{background:rgba(255,255,255,.02)}
+  .phase-h .chev{color:var(--faint);font-size:9px;width:12px;flex:none}
+  .phase-h .seq{font-family:var(--mono);color:var(--accent);font-size:10px;flex:none}
+  .phase-h .pn{font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .phase-h .steps{font-family:var(--mono);font-size:9px;color:var(--muted);flex:none}
+  .phase-h .pst{flex:none;width:6px;height:6px;border-radius:50%}
+  .phase-b{padding:0 8px 8px 27px}
+  .phase-b .track{height:4px;background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden;margin-top:2px}
+  .phase-b .track i{display:block;height:100%}
+  .phase-b .pm{font-family:var(--mono);font-size:9px;color:var(--faint);margin-top:3px}
+  .arts{margin-top:4px}
+  .art{font-family:var(--mono);font-size:10px;margin:2px 0}
+  .art.produces{color:var(--positive)}
+  .art.consumes{color:var(--accent)}
+  .art .k{color:var(--faint)}
+  .gate{border:1px solid var(--accent);border-radius:var(--radius);background:var(--panel2);
+    padding:8px 10px;margin-bottom:10px}
+  .gate .gt{color:var(--accent);font-size:11px;font-family:var(--mono)}
+  .gate .gd{color:var(--muted);font-size:10px;margin-top:2px}
+  .gate .gb{display:flex;gap:6px;margin-top:7px}
+  .btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:var(--radius);
+    font:11px system-ui;padding:4px 12px;cursor:pointer;text-transform:lowercase}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#000}
+  .btn.primary:hover{filter:brightness(1.1);color:#000}
+  .actions{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;align-items:center}
+  .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--running);color:var(--running);
+    border-radius:10px;font-size:10px;padding:2px 10px}
+  .spin{width:8px;height:8px;border:1.5px solid var(--running);border-top-color:transparent;border-radius:50%;
+    animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* ---- tooltip ---- */
+  #tooltip{position:fixed;z-index:50;pointer-events:none;display:none;max-width:280px;
+    background:var(--panel2);border:1px solid var(--border-h);border-radius:var(--radius);
+    padding:7px 9px;font-size:10px;box-shadow:0 4px 16px rgba(0,0,0,.6)}
+  #tooltip .t1{font-family:var(--mono);font-size:11px;margin-bottom:2px}
+  #tooltip .t2{font-family:var(--mono);color:var(--muted)}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:5px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--border-h)}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <nav class="rail">
+    <div class="logo">mt</div>
+    <div class="rail-item"><span class="ic">◇</span><span class="lb">overview</span><span class="key">o</span></div>
+    <div class="rail-item active"><span class="ic">▤</span><span class="lb">plans</span><span class="key">l</span></div>
+    <div class="rail-item"><span class="ic">⚙</span><span class="lb">agents</span><span class="key">a</span></div>
+    <div class="rail-item"><span class="ic">▸</span><span class="lb">sessions</span><span class="key">s</span></div>
+    <div class="rail-spacer"></div>
+    <div class="rail-item"><span class="ic">∗</span><span class="lb">settings</span><span class="key">g</span></div>
+  </nav>
+
+  <aside class="projects-pane">
+    <div class="pane-h">projects</div>
+    <div id="projList"></div>
+  </aside>
+
+  <main class="chart-pane">
+    <div class="chart-head">
+      <span class="chart-title" id="chartTitle"></span>
+      <span class="chart-sub" id="chartSub"></span>
+      <span class="totals" id="totals"></span>
+    </div>
+    <div class="chart-tools">
+      <div class="seg" id="modeSeg">
+        <button data-mode="hierarchical" class="on">hierarchical</button>
+        <button data-mode="dependency">dependency</button>
+        <button data-mode="flat">flat</button>
+      </div>
+      <div class="filt">
+        <span>filter</span>
+        <select id="stateFilter"><option value="all">all states</option></select>
+      </div>
+      <span class="hint">j/k to move · enter to expand</span>
+    </div>
+    <div class="chart-scroll">
+      <div class="chart">
+        <div class="axis" id="axis"></div>
+        <div class="rows" id="rows"><div class="lanebg"></div></div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="detail" id="detailPane">
+    <button class="chevbtn" id="detailChev" title="collapse detail">»</button>
+    <span class="vlabel">detail</span>
+    <div class="detail-body" id="detailBody"></div>
+  </aside>
+
+</div>
+<div id="tooltip"></div>
+
+<script>
+'use strict';
+
+/* ---------- fake dataset (last 30 days: 2026-11-27 .. 2026-12-26) ---------- */
+
+var AXIS_DAYS = 30;
+var AXIS_START = new Date(2026, 10, 27); // nov 27
+
+var STATE_COLOR = {
+  complete: '#00ffaa', confirmed: '#00ffaa', merged: '#00ffaa',
+  pending_approval: '#ff6600', awaiting_gate: '#ff6600',
+  approved: '#ffcc00', executing: '#ffcc00',
+  failed: '#ff4d4d', cancelled: '#ff4d4d',
+  draft: '#8a8a94', paused: '#8a8a94'
+};
+
+var PROJECTS = [
+  {
+    id: 'meept', name: 'meept', desc: 'go daemon + flutter gui',
+    plans: [
+      {
+        id: 'm1', name: 'n8n promotion tree', state: 'merged', progress: 100,
+        start: 2, span: 14, tok: 2100000, cost: 6.40,
+        desc: 'promotion tree for n8n flow promotion: compile, review and integrate stages with a merged manifest.',
+        produces: [['promotion manifest', 'json', true]],
+        consumes: [['n8n flow export', 'zip', false]],
+        phases: [
+          { name: 'compile', steps: 12, done: 12 },
+          { name: 'review', steps: 8, done: 8 },
+          { name: 'integrate', steps: 6, done: 6 }
+        ]
+      },
+      {
+        id: 'm2', name: 'voice latency audit', state: 'executing', progress: 72,
+        start: 20, span: 6, tok: 890000, cost: 2.80,
+        desc: 'instrument and tune the local voice loop to cut end-to-end turn latency.',
+        consumes: [['voice call logs', 'jsonl', false]],
+        phases: [
+          { name: 'profile', steps: 10, done: 10 },
+          { name: 'instrument', steps: 9, done: 6 },
+          { name: 'tune', steps: 8, done: 2 }
+        ]
+      },
+      {
+        id: 'm3', name: 'gui sessions consolidation', state: 'approved', progress: 41,
+        start: 22, span: 4, tok: 412000, cost: 1.35,
+        desc: 'merge duplicated session surfaces in the gui into one consolidated store.',
+        deps: ['m4'],
+        consumes: [['session usage report', 'csv', false]],
+        phases: [
+          { name: 'inventory', steps: 5, done: 5 },
+          { name: 'merge', steps: 9, done: 3 },
+          { name: 'gate', steps: 2, done: 0 }
+        ]
+      },
+      {
+        id: 'm4', name: 'classifier calibration wave', state: 'executing', progress: 83,
+        start: 13, span: 9, tok: 1600000, cost: 5.10,
+        desc: 'relabel and re-evaluate the intent classifier across the calibrated sample set.',
+        produces: [['calibration report', 'md', true]],
+        phases: [
+          { name: 'sample', steps: 14, done: 14 },
+          { name: 'label', steps: 26, done: 22 },
+          { name: 'evaluate', steps: 6, done: 5 },
+          { name: 'gate', steps: 1, done: 1 }
+        ]
+      },
+      {
+        id: 'm5', name: 'tx-1 palette migration', state: 'complete', progress: 100,
+        start: 8, span: 3, tok: 260000, cost: 0.90,
+        desc: 'sweep every gui hex literal onto the shared theme token set.',
+        phases: [
+          { name: 'sweep', steps: 9, done: 9 },
+          { name: 'replace', steps: 18, done: 18 }
+        ]
+      },
+      {
+        id: 'm6', name: 'worktree scratch enforcement', state: 'complete', progress: 100,
+        start: 3, span: 11, tok: 1900000, cost: 5.90,
+        desc: 'enforce scratch worktree isolation for all agent sessions sharing the main tree.',
+        produces: [['worktree policy doc', 'md', false]],
+        phases: [
+          { name: 'design', steps: 6, done: 6 },
+          { name: 'enforce', steps: 11, done: 11 },
+          { name: 'docs', steps: 4, done: 4 }
+        ]
+      },
+      {
+        id: 'm7', name: 'async turn architecture', state: 'pending_approval', progress: 0,
+        start: 24, span: 21, tok: 38000, cost: 0.12, projected: true,
+        desc: 'migrate the turn lifecycle to a fully async bus; awaiting strategic approval.',
+        deps: ['m2'],
+        gate: { kind: 'strategic approval', note: '21d projected span, 3 phases drafted' },
+        phases: [
+          { name: 'draft', steps: 4, done: 1 },
+          { name: 'plan', steps: 6, done: 0 },
+          { name: 'implement', steps: 12, done: 0 }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'strategist-usa', name: 'strategist-usa', desc: 'job-search stack',
+    plans: [
+      {
+        id: 's1', name: 'capabilities resume v2', state: 'complete', progress: 100,
+        start: 1, span: 6, tok: 540000, cost: 1.70,
+        desc: 'rewrite the capabilities resume around outcomes with verified metrics.',
+        produces: [['capabilities resume v2', 'pdf', true]],
+        phases: [
+          { name: 'outline', steps: 4, done: 4 },
+          { name: 'draft', steps: 7, done: 7 },
+          { name: 'review', steps: 3, done: 3 }
+        ]
+      },
+      {
+        id: 's2', name: 'self-sales tracker', state: 'executing', progress: 64,
+        start: 9, span: 12, tok: 720000, cost: 2.30,
+        desc: 'daily job-search tracker with sqlite storage, match scoring and outreach state.',
+        phases: [
+          { name: 'schema', steps: 5, done: 5 },
+          { name: 'build', steps: 12, done: 8 },
+          { name: 'habit', steps: 9, done: 4 }
+        ]
+      },
+      {
+        id: 's3', name: 'resume tailoring pipeline', state: 'awaiting_gate', progress: 25,
+        start: 16, span: 8, tok: 180000, cost: 0.60,
+        desc: 'per-posting tailored resume + cover letter generation; blocked on strategic approval.',
+        gate: { kind: 'strategic approval', note: 'scope: tailoring depth vs generic template' },
+        phases: [
+          { name: 'ingest', steps: 4, done: 3 },
+          { name: 'tailor', steps: 8, done: 0 },
+          { name: 'render', steps: 4, done: 0 }
+        ]
+      },
+      {
+        id: 's4', name: 'cover letter generator', state: 'cancelled', progress: 40,
+        start: 4, span: 7, tok: 310000, cost: 1.05,
+        desc: 'standalone cover letter generator; cancelled in favour of the tailoring pipeline.',
+        phases: [
+          { name: 'template', steps: 5, done: 5 },
+          { name: 'generate', steps: 6, done: 1 }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'longmemeval', name: 'longmemeval', desc: 'eval harness', paused: true,
+    plans: [
+      {
+        id: 'l1', name: 'harness port', state: 'executing', progress: 55,
+        start: 12, span: 10, tok: 980000, cost: 3.20,
+        desc: 'port the evaluation harness to the current runner interface.',
+        phases: [
+          { name: 'port', steps: 14, done: 9 },
+          { name: 'verify', steps: 6, done: 1 }
+        ]
+      },
+      {
+        id: 'l2', name: 'judge rubric v3', state: 'draft', progress: 0,
+        start: 26, span: 5, tok: 9000, cost: 0.03, projected: true,
+        desc: 'third revision of the judge rubric; drafted, not yet planned in detail.',
+        phases: [
+          { name: 'draft', steps: 3, done: 0 },
+          { name: 'calibrate', steps: 5, done: 0 }
+        ]
+      }
+    ]
+  }
+];
+
+/* ---------- state ---------- */
+
+var selProject = 'meept';
+var selPlan = 'm1';
+var mode = 'hierarchical';
+var stateFilter = 'all';
+var expanded = { m1: false, m2: false, m3: false, m4: false, m5: false, m6: false, m7: false };
+var selKbdIdx = -1;
+
+/* ---------- helpers ---------- */
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function dayDate(d) {
+  var dt = new Date(AXIS_START.getTime() + d * 86400000);
+  var mon = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'][dt.getMonth()];
+  return mon + ' ' + pad(dt.getDate());
+}
+
+function fmtTok(t) {
+  if (t >= 1000000) return (Math.round(t / 100000) / 10) + 'm';
+  if (t >= 1000) return Math.round(t / 1000) + 'k';
+  return String(t);
+}
+
+function pctOf(p) { return Math.round((p.done / p.steps) * 100); }
+
+function findPlan(id) {
+  var out = null;
+  PROJECTS.forEach(function (proj) {
+    proj.plans.forEach(function (pl) { if (pl.id === id) out = { proj: proj, plan: pl }; });
+  });
+  return out;
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/* ---------- project pane ---------- */
+
+function renderProjects() {
+  var host = document.getElementById('projList');
+  var html = '';
+  PROJECTS.forEach(function (proj) {
+    var tok = 0, cost = 0, prog = 0;
+    var counts = {};
+    proj.plans.forEach(function (pl) {
+      tok += pl.tok; cost += pl.cost; prog += pl.progress;
+      counts[pl.state] = (counts[pl.state] || 0) + 1;
+    });
+    var avg = Math.round(prog / proj.plans.length);
+    var dots = Object.keys(counts).map(function (st) {
+      return '<span class="dot" style="background:' + STATE_COLOR[st] + '"></span>';
+    }).join('');
+    html += '<div class="proj' + (proj.id === selProject ? ' active' : '') + '" data-proj="' + proj.id + '">' +
+      '<div class="proj-name">' + esc(proj.name) + '</div>' +
+      '<div class="proj-sub">' + esc(proj.desc) + (proj.paused ? ' · paused' : '') + '</div>' +
+      '<div class="proj-stats"><span><b>' + proj.plans.length + '</b> plans</span>' +
+      '<span><b>' + fmtTok(tok) + '</b> tok</span>' +
+      '<span><b>$' + cost.toFixed(2) + '</b></span>' +
+      '<span><b>' + avg + '%</b></span></div>' +
+      '<div class="proj-bar"><i style="width:' + avg + '%"></i></div>' +
+      '<div class="proj-dots">' + dots + '<span class="n">' + proj.plans.length + ' plans</span></div>' +
+      '</div>';
+  });
+  host.innerHTML = html;
+  Array.prototype.forEach.call(host.querySelectorAll('.proj'), function (el) {
+    el.addEventListener('click', function () { selectProject(el.getAttribute('data-proj')); });
+  });
+}
+
+/* ---------- chart header ---------- */
+
+function renderHeader() {
+  var proj = PROJECTS.filter(function (p) { return p.id === selProject; })[0];
+  var tok = 0, cost = 0, prog = 0;
+  var counts = {};
+  proj.plans.forEach(function (pl) {
+    tok += pl.tok; cost += pl.cost; prog += pl.progress;
+    counts[pl.state] = (counts[pl.state] || 0) + 1;
+  });
+  document.getElementById('chartTitle').textContent = 'plans · ' + proj.name;
+  document.getElementById('chartSub').textContent = proj.plans.length + ' plans · nov 27 → dec 26';
+  var parts = Object.keys(counts).map(function (st) {
+    return '<span>' + counts[st] + ' ' + esc(st) + '</span>';
+  });
+  document.getElementById('totals').innerHTML =
+    '<span><b>' + fmtTok(tok) + '</b> tok</span>' +
+    '<span><b>$' + cost.toFixed(2) + '</b></span>' +
+    '<span><b>' + Math.round(prog / proj.plans.length) + '%</b> complete</span>' +
+    parts.join('');
+
+  var sel = document.getElementById('stateFilter');
+  var cur = sel.value;
+  var states = [];
+  proj.plans.forEach(function (pl) { if (states.indexOf(pl.state) === -1) states.push(pl.state); });
+  var opts = '<option value="all">all states</option>';
+  states.forEach(function (st) { opts += '<option value="' + st + '">' + esc(st) + '</option>'; });
+  sel.innerHTML = opts;
+  if (states.indexOf(cur) !== -1) sel.value = cur; else { sel.value = 'all'; stateFilter = 'all'; }
+}
+
+/* ---------- axis ---------- */
+
+function renderAxis() {
+  var host = document.getElementById('axis');
+  var html = '';
+  for (var d = 0; d < AXIS_DAYS; d += 5) {
+    html += '<span class="tick" style="left:' + (d / AXIS_DAYS * 100) + '%">' + dayDate(d) + '</span>';
+  }
+  host.innerHTML = html;
+}
+
+/* ---------- chart rows ---------- */
+
+function visiblePlans() {
+  var proj = PROJECTS.filter(function (p) { return p.id === selProject; })[0];
+  return proj.plans.filter(function (pl) {
+    return stateFilter === 'all' || pl.state === stateFilter;
+  });
+}
+
+function barHTML(pl, label, isPhase) {
+  var c = STATE_COLOR[pl.state] || '#8a8a94';
+  var left = pl.start / AXIS_DAYS * 100;
+  var w = Math.max(pl.span / AXIS_DAYS * 100, 1.2);
+  var over = pl.start + pl.span > AXIS_DAYS;
+  var visW = Math.min(pl.span, AXIS_DAYS - pl.start);
+  var cls = 'bar' + (pl.projected ? ' projected' : '') + (!isPhase && pl.id === selPlan ? ' sel' : '');
+  var fillStyle = 'width:' + pl.progress + '%;background:' + c;
+  var borderStyle = 'left:' + left + '%;width:' + w + '%';
+  var lbl = label ? '<span class="lbl">' + esc(label) + '</span>' : '';
+  return '<div class="' + cls + '" data-plan="' + pl.id + '" data-pstart="' + pl.start + '" data-pspan="' + (over ? visW : pl.span) + '" style="' + borderStyle + '" tabindex="-1">' +
+    '<span class="fill" style="' + fillStyle + '"></span>' + lbl + '</div>';
+}
+
+function renderRows() {
+  var rowsHost = document.getElementById('rows');
+  var plans = visiblePlans();
+  if (!plans.length) {
+    rowsHost.innerHTML = '<div class="lanebg"></div><div class="empty">no plans match this filter</div>';
+    return;
+  }
+  var html = '<div class="lanebg"></div>';
+  plans.forEach(function (pl) {
+    var c = STATE_COLOR[pl.state];
+    var cls = 'row' + (pl.id === selPlan ? ' sel' : '');
+    var chev = mode === 'hierarchical'
+      ? '<span class="chev" data-chev="' + pl.id + '">' + (expanded[pl.id] ? '▾' : '▸') + '</span>'
+      : '<span class="chev" style="visibility:hidden">▸</span>';
+    html += '<div class="' + cls + '" data-plan="' + pl.id + '">' +
+      '<div class="rowlabel">' + chev +
+      '<span class="st" style="background:' + c + '"></span>' +
+      '<span class="nm">' + esc(pl.name) + '</span></div>' +
+      '<div class="lane">' + barHTML(pl, null, false) + '</div></div>';
+    if (mode === 'hierarchical' && expanded[pl.id]) {
+      pl.phases.forEach(function (ph, i) {
+        var pf = pctOf(ph);
+        var phBar = {
+          id: pl.id + ':' + i, state: pl.state, progress: pf,
+          // phase occupies its proportional share of the plan span
+          start: pl.start + pl.span * (ph.offset || (i / pl.phases.length)),
+          span: Math.max(pl.span / pl.phases.length, 0.5),
+          projected: pl.projected
+        };
+        html += '<div class="row phase-row" data-plan="' + pl.id + '">' +
+          '<div class="rowlabel"><span class="chev" style="visibility:hidden">▸</span>' +
+          '<span class="st" style="background:' + c + ';opacity:.5"></span>' +
+          '<span class="nm" style="color:var(--faint)">' + esc(ph.name) + '</span></div>' +
+          '<div class="lane">' + barHTML(phBar, pf + '%', true) + '</div></div>';
+      });
+    }
+  });
+  rowsHost.innerHTML = html;
+  wireRows();
+  if (mode === 'dependency') drawDeps(plans);
+}
+
+function wireRows() {
+  var rowsHost = document.getElementById('rows');
+  Array.prototype.forEach.call(rowsHost.querySelectorAll('.row'), function (row) {
+    var pid = row.getAttribute('data-plan');
+    row.addEventListener('click', function (e) {
+      if (e.target.getAttribute('data-chev')) return;
+      selectPlan(pid);
+    });
+  });
+  Array.prototype.forEach.call(rowsHost.querySelectorAll('[data-chev]'), function (ch) {
+    ch.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var pid = ch.getAttribute('data-chev');
+      expanded[pid] = !expanded[pid];
+      renderRows();
+    });
+  });
+  Array.prototype.forEach.call(rowsHost.querySelectorAll('.bar'), function (bar) {
+    bar.addEventListener('mouseenter', function (e) { showTip(bar, e); });
+    bar.addEventListener('mousemove', moveTip);
+    bar.addEventListener('mouseleave', hideTip);
+  });
+}
+
+/* ---------- dependency arrows ---------- */
+
+function drawDeps(plans) {
+  var withDeps = plans.filter(function (pl) { return pl.deps && pl.deps.length; });
+  if (!withDeps.length) return;
+  var rowsHost = document.getElementById('rows');
+  var rowsBox = rowsHost.getBoundingClientRect();
+  var pos = {};
+  Array.prototype.forEach.call(rowsHost.querySelectorAll('.row'), function (row) {
+    var pid = row.getAttribute('data-plan');
+    var lane = row.querySelector('.lane');
+    var bar = lane ? lane.querySelector('.bar') : null;
+    if (!bar) return;
+    var b = bar.getBoundingClientRect();
+    pos[pid] = {
+      x1: b.left - rowsBox.left, x2: b.right - rowsBox.left,
+      y: b.top - rowsBox.top + b.height / 2
+    };
+  });
+  var svg = '<svg class="deps">';
+  var defs = '<defs><marker id="ah" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">' +
+    '<polygon points="0 0, 6 3, 0 6"/></marker></defs>';
+  var paths = '';
+  withDeps.forEach(function (pl) {
+    (pl.deps || []).forEach(function (dep) {
+      var a = pos[pl.id], b = pos[dep];
+      if (!a || !b) return;
+      var sx = b.x2 + 3, sy = b.y, ex = a.x1 - 5, ey = a.y;
+      var mx = sx + Math.max((ex - sx) / 2, 10);
+      paths += '<path d="M ' + sx + ' ' + sy + ' H ' + mx +
+        ' C ' + (mx + 8) + ' ' + sy + ', ' + (mx + 8) + ' ' + ey + ', ' + Math.max(mx + 8, ex - 8) + ' ' + ey +
+        ' H ' + ex + '" marker-end="url(#ah)"/>';
+    });
+  });
+  if (!paths) return;
+  svg += defs + paths + '</svg>';
+  rowsHost.insertAdjacentHTML('beforeend', svg);
+}
+
+/* ---------- detail pane ---------- */
+
+function stateBadge(st) {
+  var c = STATE_COLOR[st] || '#8a8a94';
+  return '<span class="badge" style="color:' + c + ';border-color:' + c + '">' + esc(st) + '</span>';
+}
+
+function renderDetail() {
+  var found = findPlan(selPlan);
+  var host = document.getElementById('detailBody');
+  if (!found) { host.innerHTML = '<div class="empty" style="padding:24px">no plan selected</div>'; return; }
+  var pl = found.plan;
+  var c = STATE_COLOR[pl.state];
+  var totalSteps = 0, doneSteps = 0;
+  pl.phases.forEach(function (ph) { totalSteps += ph.steps; doneSteps += ph.done; });
+
+  var html = '<div class="d-head"><span class="d-title">' + esc(pl.name) + '</span>' + stateBadge(pl.state) + '</div>';
+  html += '<div class="d-prog"><div class="track"><i style="width:' + pl.progress + '%;background:' + c + '"></i></div>' +
+    '<span class="pct">' + pl.progress + '%</span></div>';
+  html += '<div class="d-desc">' + esc(pl.desc) + '</div>';
+
+  var spanTxt = dayDate(pl.start) + ' → ' + dayDate(Math.min(pl.start + pl.span, AXIS_DAYS - 1)) +
+    (pl.projected ? ' (projected)' : '');
+  html += '<div class="meta">' +
+    '<div>span <b>' + spanTxt + '</b></div>' +
+    '<div>duration <b>' + pl.span + 'd</b></div>' +
+    '<div>tokens <b>' + fmtTok(pl.tok) + '</b></div>' +
+    '<div>cost <b>$' + pl.cost.toFixed(2) + '</b></div>' +
+    '<div>steps <b>' + doneSteps + '/' + totalSteps + '</b></div>' +
+    '<div>phases <b>' + pl.phases.length + '</b></div>' +
+    '</div>';
+
+  if (pl.gate) {
+    html += '<div class="gate"><div class="gt">' + esc(pl.gate.kind) + ': ' + esc(pl.name) + '</div>' +
+      '<div class="gd">' + esc(pl.gate.note) + '</div>' +
+      '<div class="gb"><button class="btn primary">approve</button><button class="btn">reject</button><button class="btn">revise</button></div></div>';
+  }
+
+  html += '<div class="sec">phases</div>';
+  pl.phases.forEach(function (ph, i) {
+    var pf = pctOf(ph);
+    var share = Math.round(pl.tok * ph.steps / Math.max(totalSteps, 1));
+    var open = i === 0;
+    html += '<div class="phase" data-ph="' + i + '">' +
+      '<div class="phase-h"><span class="chev">' + (open ? '▾' : '▸') + '</span>' +
+      '<span class="seq">' + (i + 1) + '</span>' +
+      '<span class="pn">' + esc(ph.name) + '</span>' +
+      '<span class="steps">' + ph.done + '/' + ph.steps + ' steps</span>' +
+      '<span class="pst" style="background:' + (pf === 100 ? '#00ffaa' : pf > 0 ? '#ffcc00' : '#55555e') + '"></span></div>' +
+      '<div class="phase-b"' + (open ? '' : ' style="display:none"') + '>' +
+      '<div class="track"><i style="width:' + pf + '%;background:' + c + '"></i></div>' +
+      '<div class="pm">' + pf + '% · ≈' + fmtTok(share) + ' tok share</div>' +
+      '</div></div>';
+  });
+
+  if (pl.produces || pl.consumes) {
+    html += '<div class="sec">artifacts</div><div class="arts">';
+    (pl.produces || []).forEach(function (a) {
+      html += '<div class="art produces">produces ' + esc(a[0]) + ' <span class="k">(' + esc(a[1]) + (a[2] ? ', required' : '') + ')</span></div>';
+    });
+    (pl.consumes || []).forEach(function (a) {
+      html += '<div class="art consumes">consumes ' + esc(a[0]) + ' <span class="k">(' + esc(a[1]) + ')</span></div>';
+    });
+    html += '</div>';
+  }
+
+  if (pl.deps && pl.deps.length) {
+    html += '<div class="sec">blocked by</div>';
+    pl.deps.forEach(function (d) {
+      var f = findPlan(d);
+      if (f) html += '<div class="art consumes">↳ ' + esc(f.plan.name) + ' <span class="k">(' + esc(f.plan.state) + ')</span></div>';
+    });
+  }
+
+  html += '<div class="actions">';
+  if (pl.state === 'pending_approval' || pl.state === 'awaiting_gate') {
+    html += '<button class="btn primary">approve</button><button class="btn">reject</button><button class="btn">revise</button>';
+  } else if (pl.state === 'complete' || pl.state === 'merged') {
+    html += '<button class="btn primary">confirm</button>';
+  } else if (pl.state === 'approved') {
+    html += '<button class="btn primary">begin execution</button>';
+  } else if (pl.state === 'executing') {
+    html += '<span class="pill"><span class="spin"></span>executing…</span>';
+  } else {
+    html += '<span style="color:var(--faint);font-size:10px">no actions for ' + esc(pl.state) + '</span>';
+  }
+  html += '</div>';
+
+  host.innerHTML = html;
+
+  Array.prototype.forEach.call(host.querySelectorAll('.phase-h'), function (h) {
+    h.addEventListener('click', function () {
+      var body = h.parentElement.querySelector('.phase-b');
+      var chev = h.querySelector('.chev');
+      var open = body.style.display !== 'none';
+      body.style.display = open ? 'none' : '';
+      chev.textContent = open ? '▸' : '▾';
+    });
+  });
+}
+
+/* ---------- selection ---------- */
+
+function selectProject(id) {
+  selProject = id;
+  var proj = PROJECTS.filter(function (p) { return p.id === id; })[0];
+  var vis = visiblePlans();
+  var still = vis.some(function (pl) { return pl.id === selPlan; });
+  if (!still) { selPlan = vis.length ? vis[0].id : null; selKbdIdx = -1; }
+  renderProjects();
+  renderHeader();
+  renderRows();
+  renderDetail();
+}
+
+function selectPlan(id) {
+  selPlan = id;
+  renderRows();
+  renderDetail();
+}
+
+/* ---------- tooltip ---------- */
+
+function showTip(bar, e) {
+  var found = findPlan(bar.getAttribute('data-plan'));
+  if (!found) return;
+  var pl = found.plan;
+  var tip = document.getElementById('tooltip');
+  var isPhase = bar.parentElement.parentElement.className.indexOf('phase-row') !== -1;
+  var start = parseFloat(bar.getAttribute('data-pstart'));
+  var span = parseFloat(bar.getAttribute('data-pspan'));
+  var line1;
+  if (isPhase) {
+    var nm = bar.closest('.row').querySelector('.nm').textContent;
+    line1 = '<div class="t1">' + esc(found.plan.name) + ' · ' + esc(nm) + '</div>';
+    tip.innerHTML = line1 +
+      '<div class="t2">' + dayDate(start) + ' → ' + dayDate(start + span) + ' · ' + Math.round(span) + 'd slot</div>' +
+      '<div class="t2">' + bar.querySelector('.fill').style.width + ' of phase window</div>';
+  } else {
+    line1 = '<div class="t1">' + esc(pl.name) + '</div>';
+    tip.innerHTML = line1 +
+      '<div class="t2">' + dayDate(pl.start) + ' → ' + dayDate(Math.min(pl.start + pl.span, AXIS_DAYS - 1)) +
+      ' · ' + pl.span + 'd' + (pl.projected ? ' projected' : '') + '</div>' +
+      '<div class="t2">' + fmtTok(pl.tok) + ' tok · $' + pl.cost.toFixed(2) + ' · ' + pl.progress + '% · ' + esc(pl.state) + '</div>';
+  }
+  tip.style.display = 'block';
+  moveTip(e);
+}
+
+function moveTip(e) {
+  var tip = document.getElementById('tooltip');
+  var x = e.clientX + 14, y = e.clientY + 14;
+  var r = tip.getBoundingClientRect();
+  if (x + r.width > window.innerWidth - 8) x = e.clientX - r.width - 12;
+  if (y + r.height > window.innerHeight - 8) y = e.clientY - r.height - 12;
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
+}
+
+function hideTip() { document.getElementById('tooltip').style.display = 'none'; }
+
+/* ---------- global wiring ---------- */
+
+document.getElementById('modeSeg').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  mode = b.getAttribute('data-mode');
+  Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) {
+    x.className = x === b ? 'on' : '';
+  });
+  renderRows();
+});
+
+document.getElementById('stateFilter').addEventListener('change', function () {
+  stateFilter = this.value;
+  var vis = visiblePlans();
+  if (!vis.some(function (pl) { return pl.id === selPlan; })) {
+    selPlan = vis.length ? vis[0].id : null;
+  }
+  renderRows();
+  renderDetail();
+});
+
+document.getElementById('detailChev').addEventListener('click', function () {
+  var d = document.getElementById('detailPane');
+  var collapsed = d.className.indexOf('collapsed') !== -1;
+  if (collapsed) { d.className = 'detail'; this.textContent = '»'; this.title = 'collapse detail'; }
+  else { d.className = 'detail collapsed'; this.textContent = '«'; this.title = 'expand detail'; }
+});
+
+document.addEventListener('keydown', function (e) {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  var vis = visiblePlans();
+  if (!vis.length) return;
+  if (e.key === 'j' || e.key === 'k') {
+    e.preventDefault();
+    var cur = vis.findIndex(function (pl) { return pl.id === selPlan; });
+    if (cur === -1) cur = 0;
+    else cur = e.key === 'j' ? (cur + 1) % vis.length : (cur - 1 + vis.length) % vis.length;
+    selKbdIdx = cur;
+    selectPlan(vis[cur].id);
+    var row = document.querySelector('.row.sel');
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && selPlan) {
+    e.preventDefault();
+    expanded[selPlan] = !expanded[selPlan];
+    renderRows();
+  }
+});
+
+/* ---------- boot ---------- */
+
+renderProjects();
+renderHeader();
+renderAxis();
+renderRows();
+renderDetail();
+</script>
+</body>
+</html>

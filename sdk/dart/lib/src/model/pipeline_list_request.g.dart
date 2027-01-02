@@ -27,8 +27,7 @@ class _$PipelineListRequest extends PipelineListRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is PipelineListRequest &&
-        limit == other.limit;
+    return other is PipelineListRequest && limit == other.limit;
   }
 
   @override
@@ -53,8 +52,7 @@ class PipelineListRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   PipelineListRequestBuilder() {
     PipelineListRequest._defaults(this);

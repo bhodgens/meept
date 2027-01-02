@@ -13,6 +13,7 @@ part 'claim_request.g.dart';
 /// Properties:
 /// * [workerId] 
 /// * [capabilities] 
+/// * [agentId] 
 @BuiltValue()
 abstract class ClaimRequest implements Built<ClaimRequest, ClaimRequestBuilder> {
   @BuiltValueField(wireName: r'worker_id')
@@ -20,6 +21,9 @@ abstract class ClaimRequest implements Built<ClaimRequest, ClaimRequestBuilder> 
 
   @BuiltValueField(wireName: r'capabilities')
   String? get capabilities;
+
+  @BuiltValueField(wireName: r'agent_id')
+  String? get agentId;
 
   ClaimRequest._();
 
@@ -54,6 +58,13 @@ class _$ClaimRequestSerializer implements PrimitiveSerializer<ClaimRequest> {
       yield serializers.serialize(
         object.capabilities,
         specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.agentId != null) {
+      yield r'agent_id';
+      yield serializers.serialize(
+        object.agentId,
+        specifiedType: const FullType(String),
       );
     }
   }
@@ -93,6 +104,13 @@ class _$ClaimRequestSerializer implements PrimitiveSerializer<ClaimRequest> {
           ) as String?;
           if (valueDes == null) continue;
           result.capabilities = valueDes;
+          break;
+        case r'agent_id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.agentId = valueDes;
           break;
         default:
           unhandled.add(key);

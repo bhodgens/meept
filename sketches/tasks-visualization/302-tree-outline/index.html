@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>meept // tasks — tree outline</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c; --border:#2a2a32; --border-h:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --accent:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --radius:6px; --mono:ui-monospace,'SF Mono','Cascadia Code',Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);
+    background-image:radial-gradient(1200px 700px at 50% -10%, #12101c 0%, #000 70%);
+    color:var(--text);
+    font:13px/1.45 var(--mono);
+    overflow:hidden;
+  }
+  #app{display:flex;flex-direction:column;height:100vh;max-width:1280px;margin:0 auto;border-left:1px solid var(--border);border-right:1px solid var(--border)}
+
+  /* header strip */
+  header{
+    display:flex;align-items:center;gap:14px;
+    padding:8px 14px;border-bottom:1px solid var(--border);
+    background:var(--panel);flex:0 0 auto;
+  }
+  header .logo{color:var(--accent);font-weight:bold;letter-spacing:1px}
+  header .tab{color:var(--muted)}
+  header .tab b{color:var(--text)}
+  #counts{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .count{
+    font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:var(--radius);
+    color:var(--muted);background:var(--panel2);white-space:nowrap;
+  }
+  .count b{color:var(--text);margin-left:4px}
+  .count.c-running b{color:var(--run)} .count.c-await b{color:var(--accent)}
+  .count.c-blocked b{color:var(--err)} .count.c-completed b{color:var(--pos)}
+  .count.c-failed b{color:var(--err)} .count.c-pending b{color:var(--muted)}
+
+  /* filter chips */
+  #filters{display:flex;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel2);flex:0 0 auto;align-items:center}
+  #filters .lbl{color:var(--faint);font-size:11px;margin-right:4px}
+  .chip{
+    font-size:11px;font-family:var(--mono);cursor:pointer;
+    padding:3px 10px;border:1px solid var(--border);border-radius:var(--radius);
+    background:transparent;color:var(--muted);
+  }
+  .chip:hover{border-color:var(--border-h);color:var(--text)}
+  .chip.active{border-color:var(--accent);color:var(--accent);background:rgba(255,102,0,.08)}
+  #filters .hint{margin-left:auto;color:var(--faint);font-size:10px}
+
+  /* main split */
+  #main{display:flex;flex:1;min-height:0}
+  #treePane{flex:1;min-width:0;overflow:auto;padding:10px 14px 40px}
+
+  /* goal / plan nodes */
+  .goal{margin-bottom:14px}
+  .goal-head{
+    display:flex;align-items:center;gap:8px;cursor:pointer;
+    padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);
+    background:var(--panel);
+  }
+  .goal-head:hover{border-color:var(--border-h)}
+  .goal-head .gname{font-weight:bold}
+  .goal-head .gstate{font-size:11px;color:var(--muted)}
+  .goal-head .gbar{margin-left:auto;font-size:11px;color:var(--faint)}
+  .plan-block{margin:8px 0 0 18px}
+  .plan-head{display:flex;align-items:center;gap:8px;padding:4px 8px;color:var(--muted);font-size:12px;cursor:pointer}
+  .plan-head:hover{color:var(--text)}
+  .plan-head .pstate{font-size:10px;color:var(--faint);border:1px solid var(--border);border-radius:var(--radius);padding:1px 6px}
+  .plan-head .pmeta{margin-left:auto;font-size:10px;color:var(--faint)}
+
+  /* task rows */
+  .tasks{margin:4px 0 0 18px}
+  .task-row{
+    display:flex;align-items:center;gap:8px;
+    padding:5px 8px;border:1px solid transparent;border-radius:var(--radius);
+    cursor:pointer;white-space:nowrap;
+  }
+  .task-row:hover{background:var(--panel2);border-color:var(--border)}
+  .task-row.selected{background:var(--panel2);border-color:var(--accent)}
+  .task-row.hidden{display:none}
+  .task-row.dimmed{opacity:.28}
+  .task-row .tid{color:var(--faint);font-size:11px}
+  .task-row .tname{color:var(--text)}
+  .task-row .tmeta{margin-left:auto;color:var(--faint);font-size:11px}
+  .task-row .tmeta b{color:var(--muted);font-weight:normal}
+
+  /* glyphs */
+  .glyph{width:16px;height:16px;flex:0 0 16px;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+  .g-completed{color:var(--pos)}
+  .g-failed,.g-rejected,.g-cancelled{color:var(--err)}
+  .g-awaiting_approval,.g-reviewing,.g-approved{color:var(--accent)}
+  .g-running,.g-executing,.g-testing,.g-scheduled,.g-synthesizing{color:var(--run)}
+  .g-pending,.g-ready,.g-planning,.g-draft{color:var(--muted)}
+  .g-blocked,.g-needs_info{color:var(--err)}
+  .g-skipped{color:var(--faint)}
+  .g-confirmed{color:var(--pos)}
+  .spinner{
+    width:12px;height:12px;border:2px solid var(--run);border-top-color:transparent;
+    border-radius:50%;display:inline-block;animation:spin .8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .dashcircle{
+    width:10px;height:10px;border:1.5px dashed var(--faint);border-radius:50%;display:inline-block;
+  }
+  .padlock{font-size:12px}
+
+  /* steps nested under a task */
+  .steps{margin:2px 0 6px 30px;border-left:1px dashed var(--border);padding-left:12px}
+  .step-row{display:flex;align-items:center;gap:8px;padding:2px 6px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .step-row .sdesc{color:var(--muted)}
+  .step-row.running .sdesc{color:var(--text)}
+  .step-row .sseq{color:var(--faint);font-size:10px;width:34px}
+  .step-row .sstate{font-size:10px;color:var(--faint)}
+  .step-row .sagent{color:var(--faint);font-size:10px}
+  .step-row .srev{font-size:10px;color:var(--err)}
+
+  /* detail panel */
+  #detail{
+    flex:0 0 470px;border-left:1px solid var(--border);background:var(--panel);
+    overflow:auto;padding:14px;
+  }
+  #detail h2{font-size:14px;font-weight:bold;margin-bottom:2px}
+  #detail .dtid{color:var(--faint);font-size:11px;margin-bottom:10px}
+  .kv{display:grid;grid-template-columns:130px 1fr;gap:2px 10px;font-size:12px;margin-bottom:12px}
+  .kv .k{color:var(--faint)}
+  .kv .v{color:var(--text);word-break:break-all}
+  .kv .v.pos{color:var(--pos)} .kv .v.err{color:var(--err)} .kv .v.acc{color:var(--accent)} .kv .v.run{color:var(--run)}
+  #detail h3{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:1px;margin:14px 0 6px;border-top:1px solid var(--border);padding-top:10px}
+  .d-step{display:flex;gap:8px;align-items:baseline;padding:3px 0;font-size:12px;flex-wrap:wrap}
+  .d-step .sd{color:var(--text)}
+  .d-step .ss{color:var(--faint);font-size:10px}
+  .d-step .revbox{margin-left:24px;font-size:11px;color:var(--err);border-left:2px solid var(--err);padding-left:8px;margin-top:2px}
+  #detail .actions{display:flex;gap:8px;margin-top:14px}
+  .btn{
+    font-family:var(--mono);font-size:11px;cursor:pointer;
+    background:var(--panel2);color:var(--muted);
+    border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;
+  }
+  .btn:hover{border-color:var(--border-h);color:var(--text)}
+  .btn.approve{border-color:rgba(0,255,170,.4);color:var(--pos)}
+  .btn.reject{border-color:rgba(255,77,77,.4);color:var(--err)}
+  .btn .padlock{font-size:12px}
+  #emptyDetail{color:var(--faint);font-size:12px;padding-top:30px;text-align:center}
+
+  /* ---- inspector: level 2 (task) + level 3 (step) ---- */
+  #detail{outline:none}
+  .crumbs{display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:10px}
+  .crumb{background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--muted);cursor:pointer}
+  .crumb:hover{color:var(--accent);text-decoration:underline}
+  .crumb.here{color:var(--text);cursor:default}
+  .crumb.here:hover{color:var(--text);text-decoration:none}
+  .chev{color:var(--faint)}
+  .close-x{margin-left:auto;padding:2px 8px}
+  #detail.slide-in{animation:slideIn .16s ease-out}
+  @keyframes slideIn{from{transform:translateX(18px);opacity:.35}to{transform:none;opacity:1}}
+  .state-chip{font-size:10px;border:1px solid var(--border);border-radius:4px;padding:1px 7px;text-transform:uppercase;letter-spacing:.5px}
+  .verdict-chip{font-size:9px;border:1px solid;border-radius:4px;padding:0 5px;white-space:nowrap}
+  .verdict-chip.approved{color:var(--pos);border-color:rgba(0,255,170,.4)}
+  .verdict-chip.rejected{color:var(--err);border-color:rgba(255,77,77,.4)}
+  .verdict-chip.pending{color:var(--accent);border-color:rgba(255,102,0,.4)}
+  .step-group-h{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.5px;margin:6px 0 2px}
+  .step-inspect{cursor:pointer;border-radius:4px;padding:3px 4px}
+  .step-inspect:hover{background:var(--panel2);outline:1px solid var(--border)}
+  .step-inspect:focus-visible{outline:1px solid var(--accent)}
+  .step-inspect .sdur{color:var(--faint);font-size:10px;margin-left:auto}
+  .step-inspect .chev-t{color:var(--faint);font-size:10px}
+  .step-inspect:hover .chev-t{color:var(--accent)}
+  .sesh{border:1px solid var(--border);border-radius:var(--radius);padding:6px 8px;margin-bottom:6px;background:var(--panel2)}
+  .sesh-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .sesh-id{color:var(--text);font-size:11px}
+  .sesh-meta{color:var(--faint);font-size:10px;margin-right:auto}
+  .tx{margin:6px 0 0;padding:6px;border:1px dashed var(--border);border-radius:4px;font-size:10px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto}
+  .hidden{display:none}
+  .evidence-table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:4px}
+  .evidence-table th{color:var(--faint);font-weight:normal;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border);padding:2px 6px}
+  .evidence-table td{border-bottom:1px solid var(--border);padding:4px 6px;vertical-align:top}
+  .ev-badge{font-size:9px;border:1px solid var(--border);border-radius:4px;padding:0 5px;color:var(--muted);white-space:nowrap}
+  .ev-file_hash,.ev-file_exists{color:var(--pos);border-color:rgba(0,255,170,.35)}
+  .ev-process_exit{color:var(--run);border-color:rgba(255,204,0,.35)}
+  .ev-shell_output,.ev-db_row,.ev-api_response{color:var(--accent);border-color:rgba(255,102,0,.35)}
+  .ev-src{color:var(--muted);white-space:nowrap}
+  .ev-sub{color:var(--text);word-break:break-all;min-width:120px}
+  .ev-val{color:var(--muted);max-width:132px;cursor:pointer}
+  .ev-val .trunc{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:124px}
+  .ev-val.open{max-width:none}
+  .ev-val.open .trunc{white-space:normal;word-break:break-all;overflow:visible}
+  .ev-val:hover{color:var(--text)}
+  .ev-val:focus-visible{outline:1px solid var(--accent)}
+  .ev-ts{color:var(--faint);white-space:nowrap;font-size:10px}
+  .ev-hint{font-size:10px;color:var(--faint);margin-bottom:8px}
+  .tl{list-style:none;border-left:2px solid var(--border);margin:2px 0 6px 6px;padding:0 0 0 14px}
+  .tl-item{position:relative;padding:3px 0;font-size:11px;line-height:1.5}
+  .tl-item::before{content:'';position:absolute;left:-19px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--border-h);border:1px solid var(--bg)}
+  .tl-item.err::before{background:var(--err)}
+  .tl-n{color:var(--faint);font-size:10px;margin-right:4px}
+  .tl-tool{color:var(--accent);margin-right:6px}
+  .tl-args{color:var(--text);word-break:break-all}
+  .tl-meta{display:block;color:var(--faint);font-size:10px;margin-left:30px}
+  .tl-item.err .tl-meta{color:var(--err)}
+  .claims{margin:0 0 8px 16px;font-size:11px;color:var(--text)}
+  .claims li{margin-bottom:2px}
+  .foot{margin-top:10px;border-top:1px solid var(--border);padding-top:8px;font-size:10px;color:var(--faint)}
+
+  /* ---- level 1: task rows clearly clickable ---- */
+  .task-row .chev-t{color:var(--faint);font-size:10px}
+  .task-row:hover .chev-t,.task-row.selected .chev-t{color:var(--accent)}
+  .task-row:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+  .task-row:hover{border-color:var(--border-h);background:var(--panel2)}
+  .step-row.inspectable{cursor:pointer;border-radius:4px}
+  .step-row.inspectable:hover{background:var(--panel2);color:var(--text)}
+  .step-row.inspectable:focus-visible{outline:1px solid var(--accent)}
+  .live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--pos);animation:pulse 1.6s ease-in-out infinite;margin-right:6px}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="logo">meept</span>
+    <span class="tab">drawer ▸ <b>tasks</b></span>
+    <span class="tab" style="color:var(--faint)">tree-outline</span>
+    <div id="counts"></div>
+  </header>
+  <div id="filters">
+    <span class="lbl">state:</span>
+    <button class="chip active" data-f="all">all</button>
+    <button class="chip" data-f="pending">pending</button>
+    <button class="chip" data-f="executing">executing</button>
+    <button class="chip" data-f="awaiting_approval">awaiting_approval</button>
+    <button class="chip" data-f="blocked">blocked</button>
+    <button class="chip" data-f="completed">completed</button>
+    <button class="chip" data-f="failed">failed</button>
+    <span class="hint">j/k select · enter open · +/- collapse · live <span class="live-dot"></span></span>
+  </div>
+  <div id="main">
+    <div id="treePane"></div>
+    <div id="detail"><div id="emptyDetail">select a task<br>[j / k / enter]</div></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------- dataset (real meept wire model) ---------- */
+const GOALS = [
+  { id:'goal-20261225-0007', name:'meept ws-filter parity' },
+  { id:'goal-20261225-0011', name:'strategist-usa data audit' },
+  { id:'goal-20261224-0003', name:'longmemeval harness rerun' },
+];
+
+const PLANS = [
+  { goal_id:'goal-20261225-0007', id:'plan-20261225-0007-a', state:'executing',
+    phases:[
+      {name:'wire parity baseline', sequence:0, total_steps:8, completed_steps:8, failed_steps:0, state:'completed'},
+      {name:'bus relay + typed events', sequence:1, total_steps:6, completed_steps:3, failed_steps:0, state:'executing'},
+      {name:'e2e parity harness', sequence:2, total_steps:5, completed_steps:0, failed_steps:0, state:'pending'},
+    ]},
+  { goal_id:'goal-20261225-0011', id:'plan-20261225-0011-a', state:'executing',
+    phases:[
+      {name:'datasource classification sweep', sequence:0, total_steps:10, completed_steps:7, failed_steps:1, state:'executing'},
+      {name:'ingest worker live-verification', sequence:1, total_steps:6, completed_steps:1, failed_steps:0, state:'executing'},
+    ]},
+  { goal_id:'goal-20261224-0003', id:'plan-20261224-0003-a', state:'pending_approval',
+    phases:[
+      {name:'harness repro + triage', sequence:0, total_steps:7, completed_steps:4, failed_steps:2, state:'executing'},
+    ]},
+];
+
+const TASKS = [
+  // ---- plan a: ws-filter parity
+  { id:'task-20261226-0042', name:'wire ws-filter over bus relay', state:'executing',
+    goal_id:'goal-20261225-0007', plan_id:'plan-20261225-0007-a',
+    project_dir:'~/git/meept', assigned_agent:'agent-bus-01',
+    total_jobs:6, completed_jobs:3, failed_jobs:0, token_usage:48210,
+    created_at:'2026-12-26T08:14:02Z', updated_at:'2026-12-26T11:32:47Z',
+    steps:[
+      {description:'enumerate ws-filter call sites in TUI', state:'completed', sequence:0, agent_id:'agent-bus-01', token_usage:6120},
+      {description:'port filter predicate to typed-bus event model', state:'completed', sequence:1, agent_id:'agent-bus-01', token_usage:9340},
+      {description:'wire relay subscription path for filtered events', state:'running', sequence:2, agent_id:'agent-bus-01', token_usage:3110},
+      {description:'unit-test filtered vs unfiltered parity', state:'pending', sequence:3, agent_id:null, token_usage:0},
+      {description:'golden-file TUI snapshot diff', state:'pending', sequence:4, agent_id:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0043', name:'typed event model for bus events', state:'completed',
+    goal_id:'goal-20261225-0007', plan_id:'plan-20261225-0007-a',
+    project_dir:'~/git/meept', assigned_agent:'agent-bus-01',
+    total_jobs:4, completed_jobs:4, failed_jobs:0, token_usage:39880,
+    created_at:'2026-12-25T19:02:11Z', updated_at:'2026-12-26T07:55:39Z',
+    steps:[
+      {description:'define event envelope schema', state:'completed', sequence:0, agent_id:'agent-bus-01', token_usage:8800},
+      {description:'dart event model side', state:'completed', sequence:1, agent_id:'agent-bus-01', token_usage:12400},
+      {description:'go side codegen alignment', state:'completed', sequence:2, agent_id:'agent-bus-01', token_usage:10880},
+      {description:'round-trip serialization test', state:'completed', sequence:3, agent_id:'agent-bus-01', token_usage:7800},
+    ]},
+  { id:'task-20261226-0044', name:'relay backpressure policy', state:'awaiting_approval',
+    goal_id:'goal-20261225-0007', plan_id:'plan-20261225-0007-a',
+    project_dir:'~/git/meept', assigned_agent:'agent-bus-02',
+    total_jobs:3, completed_jobs:2, failed_jobs:0, token_usage:27340,
+    created_at:'2026-12-26T09:41:20Z', updated_at:'2026-12-26T12:10:05Z',
+    steps:[
+      {description:'survey drop policies in relay', state:'completed', sequence:0, agent_id:'agent-bus-02', token_usage:7110},
+      {description:'draft bounded-queue policy', state:'completed', sequence:1, agent_id:'agent-bus-02', token_usage:10230},
+      {description:'apply policy patch (gate: plan step threshold 5)', state:'reviewing', sequence:2, agent_id:'agent-bus-02', review_verdict:null, review_reason:null, token_usage:10000},
+    ]},
+  { id:'task-20261226-0045', name:'bus snapshot dump on disconnect', state:'blocked',
+    goal_id:'goal-20261225-0007', plan_id:'plan-20261225-0007-a',
+    project_dir:'~/git/meept', assigned_agent:null,
+    total_jobs:2, completed_jobs:0, failed_jobs:1, token_usage:5210,
+    created_at:'2026-12-26T10:05:00Z', updated_at:'2026-12-26T10:58:33Z',
+    steps:[
+      {description:'reproduce disconnect dump path', state:'failed', sequence:0, agent_id:'agent-bus-02', token_usage:5210},
+      {description:'needs repro trace from owner', state:'needs_info', sequence:1, agent_id:null, token_usage:0},
+    ]},
+
+  // ---- plan b: strategist-usa data audit
+  { id:'task-20261226-0051', name:'datasource classification sweep -us-drone', state:'executing',
+    goal_id:'goal-20261225-0011', plan_id:'plan-20261225-0011-a',
+    project_dir:'~/git/strategist-usa', assigned_agent:'agent-crawl-07',
+    total_jobs:10, completed_jobs:6, failed_jobs:1, token_usage:112400,
+    created_at:'2026-12-26T06:30:00Z', updated_at:'2026-12-26T12:22:19Z',
+    steps:[
+      {description:'inventory gov/industry UAS sources', state:'completed', sequence:0, agent_id:'agent-crawl-07', token_usage:22100},
+      {description:'classify sources by refresh cadence', state:'completed', sequence:1, agent_id:'agent-crawl-07', token_usage:18400},
+      {description:'flag paywalled / bot-walled sources', state:'completed', sequence:2, agent_id:'agent-crawl-07', token_usage:15900},
+      {description:'audit FAFO/DHS feed liveness', state:'running', sequence:3, agent_id:'agent-crawl-07', token_usage:9200},
+      {description:'dead-source triage list', state:'pending', sequence:4, agent_id:null, token_usage:0},
+      {description:'write source-manifest diff report', state:'pending', sequence:5, agent_id:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0052', name:'ingest worker live-verification', state:'testing',
+    goal_id:'goal-20261225-0011', plan_id:'plan-20261225-0011-a',
+    project_dir:'~/git/strategist-usa', assigned_agent:'agent-verify-02',
+    total_jobs:5, completed_jobs:3, failed_jobs:0, token_usage:64120,
+    created_at:'2026-12-26T07:48:44Z', updated_at:'2026-12-26T12:01:00Z',
+    steps:[
+      {description:'verify RSS ingest against live endpoints', state:'completed', sequence:0, agent_id:'agent-verify-02', token_usage:19800},
+      {description:'verify pagination edge cases', state:'completed', sequence:1, agent_id:'agent-verify-02', token_usage:14320},
+      {description:'soak-test ingest worker 30m', state:'running', sequence:2, agent_id:'agent-verify-02', token_usage:12000},
+      {description:'review soak results', state:'reviewing', sequence:3, agent_id:'agent-verify-02', review_verdict:null, review_reason:null, token_usage:0},
+      {description:'flip worker to production flag', state:'pending', sequence:4, agent_id:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0053', name:'BLS series mapping correction', state:'failed',
+    goal_id:'goal-20261225-0011', plan_id:'plan-20261225-0011-a',
+    project_dir:'~/git/strategist-usa', assigned_agent:'agent-crawl-03',
+    total_jobs:4, completed_jobs:1, failed_jobs:3, token_usage:88730,
+    created_at:'2026-12-26T05:12:09Z', updated_at:'2026-12-26T09:40:55Z',
+    steps:[
+      {description:'map BLS series ids to canonical dims', state:'completed', sequence:0, agent_id:'agent-crawl-03', token_usage:12400},
+      {description:'backfill 2019-2024 revision deltas', state:'failed', sequence:1, agent_id:'agent-crawl-03', review_verdict:'rejected', review_reason:'backfill silently dropped 3 of 41 series; revision deltas fabricated for missing vintages instead of failing the batch. re-run with strict mode and explicit missing-vintage policy.', token_usage:33890},
+      {description:'validate corrected mapping vs census crosswalk', state:'rejected', sequence:2, agent_id:'agent-crawl-03', review_verdict:'rejected', review_reason:'crosswalk validation skipped on 12 county-level rows; verdict rejected pending real coverage proof.', token_usage:28440},
+      {description:'owner decision: strict-mode rerun scope', state:'needs_info', sequence:3, agent_id:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0054', name:'dead-source triage list', state:'pending',
+    goal_id:'goal-20261225-0011', plan_id:'plan-20261225-0011-a',
+    project_dir:'~/git/strategist-usa', assigned_agent:null,
+    total_jobs:0, completed_jobs:0, failed_jobs:0, token_usage:0,
+    created_at:'2026-12-26T11:00:00Z', updated_at:'2026-12-26T11:00:00Z',
+    steps:[
+      {description:'collect liveness probe results', state:'pending', sequence:0, agent_id:null, token_usage:0},
+      {description:'rank by replacement cost', state:'pending', sequence:1, agent_id:null, token_usage:0},
+    ]},
+
+  // ---- plan c: longmemeval harness rerun
+  { id:'task-20261226-0061', name:'repro harness stall on q7B slice', state:'awaiting_approval',
+    goal_id:'goal-20261224-0003', plan_id:'plan-20261224-0003-a',
+    project_dir:'~/git/longmemeval', assigned_agent:'agent-bench-04',
+    total_jobs:7, completed_jobs:4, failed_jobs:2, token_usage:156800,
+    created_at:'2026-12-26T04:22:31Z', updated_at:'2026-12-26T12:18:44Z',
+    steps:[
+      {description:'reproduce stall with minimal case', state:'completed', sequence:0, agent_id:'agent-bench-04', token_usage:28400},
+      {description:'bisect kv-engine commit range', state:'completed', sequence:1, agent_id:'agent-bench-04', token_usage:36200},
+      {description:'capture trace at stall point', state:'completed', sequence:2, agent_id:'agent-bench-04', token_usage:24800},
+      {description:'draft fix: cap packed-KV segment size', state:'reviewing', sequence:3, agent_id:'agent-bench-04', review_verdict:null, review_reason:null, token_usage:41200},
+      {description:'gate review: bench protocol sign-off', state:'reviewing', sequence:4, agent_id:'agent-bench-04', review_verdict:null, review_reason:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0062', name:'baseline re-run socrates vs scratch', state:'planning',
+    goal_id:'goal-20261224-0003', plan_id:'plan-20261224-0003-a',
+    project_dir:'~/git/longmemeval', assigned_agent:'agent-bench-01',
+    total_jobs:1, completed_jobs:0, failed_jobs:0, token_usage:0,
+    created_at:'2026-12-26T11:45:00Z', updated_at:'2026-12-26T11:52:10Z',
+    steps:[
+      {description:'draft bench plan (locks, GPUs, seeds)', state:'running', sequence:0, agent_id:'agent-bench-01', token_usage:0},
+    ]},
+  { id:'task-20261226-0063', name:'gate: kvq bench protocol sign-off', state:'blocked',
+    goal_id:'goal-20261224-0003', plan_id:'plan-20261224-0003-a',
+    project_dir:'~/git/longmemeval', assigned_agent:null,
+    total_jobs:2, completed_jobs:0, failed_jobs:0, token_usage:0,
+    created_at:'2026-12-26T10:30:00Z', updated_at:'2026-12-26T10:30:00Z',
+    steps:[
+      {description:'await repro evidence from task-0061', state:'blocked', sequence:0, agent_id:null, token_usage:0},
+      {description:'await owner approval (gate_approval)', state:'pending', sequence:1, agent_id:null, token_usage:0},
+    ]},
+  { id:'task-20261226-0064', name:'retire stale scratch daemon clones', state:'cancelled',
+    goal_id:'goal-20261224-0003', plan_id:'plan-20261224-0003-a',
+    project_dir:'~/git/longmemeval', assigned_agent:'agent-bench-02',
+    total_jobs:1, completed_jobs:0, failed_jobs:0, token_usage:1840,
+    created_at:'2026-12-25T22:10:00Z', updated_at:'2026-12-26T08:01:12Z',
+    steps:[
+      {description:'list stale clone leases', state:'skipped', sequence:0, agent_id:'agent-bench-02', token_usage:1840},
+    ]},
+];
+
+/* ---------- introspection data ----------
+   Evidence model: pkg/models/evidence.go:40-53 {type, subject, value, timestamp, source=tool}
+   linked_sessions: internal/task/task.go:64. Tool-call sequences fake the linked
+   session transcript (per-turn route/model/latency per the C5 dispatch trace). */
+const SESSIONS = {
+  'sess-20261226-0814-b01a': {agent:'agent-bus-01', started_at:'2026-12-26T08:14:22Z', turns:14, excerpt:[
+    't01 read_file internal/tui/filter.go · route=zai/glm-5.3-flash · 612ms → 212 lines',
+    't02 shell grep -rn wsFilter internal/tui/ · 480ms → 39 hits',
+    't03 file_write internal/typedbus/filter.go · 1.9s → +148 -0',
+    't04 shell go test ./internal/typedbus/ -run Filter · 4.1s → ok, 12 passed',
+    't05 shell go vet ./internal/typedbus/... · 2.2s → 0 issues',
+  ]},
+  'sess-20261226-1102-b01b': {agent:'agent-bus-01', started_at:'2026-12-26T11:02:40Z', turns:6, excerpt:[
+    't01 shell go build ./... · 8.3s → ok',
+    't02 file_read internal/typedbus/relay.go · 300ms → 488 lines',
+    't03 file_edit internal/typedbus/relay.go · 1.1s → +22 -6',
+  ]},
+  'sess-20261226-0941-b02a': {agent:'agent-bus-02', started_at:'2026-12-26T09:42:01Z', turns:8, excerpt:[
+    't01 shell grep -rn "drop" internal/typedbus/relay.go · 410ms → 17 hits',
+    't02 file_write docs/backpressure-draft.md · 0.9s → +64 -0',
+  ]},
+  'sess-20261226-1006-b02c': {agent:'agent-bus-02', started_at:'2026-12-26T10:06:12Z', turns:9, excerpt:[
+    't01 shell go run ./cmd/meept --repro-disconnect · 12.4s → exit 1 (panic)',
+    't02 shell go run ./cmd/meept --repro-disconnect 2>&1 | tail -20 · 11.8s → stack: relay.(*Hub).publish',
+    't03 file_write /tmp/repro-disconnect.log · 0.3s → 4.1KB',
+  ]},
+  'sess-20261226-0712-c03b': {agent:'agent-crawl-03', started_at:'2026-12-26T07:12:55Z', turns:21, excerpt:[
+    't01 web_fetch https://api.bls.gov/public/v2/timeseries · 3.4s → 200, 812KB',
+    't02 db bls.series_revision vintage=2024 · 1.2s → 41 rows',
+    't03 shell ./backfill --vintages 2019-2024 --strict=false · 58.2s → 38 written, 3 skipped',
+    't04 db bls.series_revision crosswalk check · 0.9s → 12 county rows skipped',
+  ]},
+  'sess-20261226-0424-k04a': {agent:'agent-bench-04', started_at:'2026-12-26T04:24:02Z', turns:17, excerpt:[
+    't01 shell ./bench --slice q7b --capture-pprof --until-stall · 214.6s → stall reproduced at t+181s',
+    't02 file_write traces/stall-q7b-20261226.pprof · 4.8s → 18.4MB',
+    't03 shell go tool pprof -top traces/stall-q7b-20261226.pprof · 6.1s → kvqPackSegment 71% CPU',
+  ]},
+  'sess-20261226-0630-c07a': {agent:'agent-crawl-07', started_at:'2026-12-26T06:31:10Z', turns:11, excerpt:[
+    't01 web_fetch https://www.fafo.gov/data · 2.1s → 200, 44KB',
+    't02 web_fetch https://www.dhs.gov/uas-feed · 1.8s → 403 bot-wall',
+    't03 file_write sources/uas-live.json · 0.4s → +31 -0',
+  ]},
+};
+
+const TASK_SESSIONS = {
+  'task-20261226-0042': ['sess-20261226-0814-b01a', 'sess-20261226-1102-b01b'],
+  'task-20261226-0044': ['sess-20261226-0941-b02a'],
+  'task-20261226-0045': ['sess-20261226-1006-b02c'],
+  'task-20261226-0051': ['sess-20261226-0630-c07a'],
+  'task-20261226-0053': ['sess-20261226-0712-c03b'],
+  'task-20261226-0061': ['sess-20261226-0424-k04a'],
+};
+
+/* keyed "<task-id>.<sequence>": evidence + tool-call timeline + claims per step.
+   Covers a completed step, a failed step (process_exit evidence), a rejected
+   step (review_reason on the step itself) and a completed trace-capture step. */
+const STEP_DETAIL = {
+  'task-20261226-0042.1': {
+    session_id:'sess-20261226-0814-b01a', validated:true,
+    claims:[
+      'filter predicate ported to typedbus event matchers (1:1 with legacy wsFilter)',
+      'parity proven: 12/12 unit tests green vs legacy ws-filter output',
+    ],
+    evidence:[
+      {type:'file_hash', source:'file_write', subject:'internal/typedbus/filter.go', value:'sha256:9f2c41e7d8a6…a831bd02 · +148 -0', ts:'2026-12-26T08:41:12Z'},
+      {type:'file_exists', source:'file_write', subject:'internal/typedbus/filter_test.go', value:'exists · 4.2KB · 12 test funcs', ts:'2026-12-26T08:47:03Z'},
+      {type:'process_exit', source:'shell', subject:'go test ./internal/typedbus/ -run Filter -count=1', value:'exit 0 · ok 12 passed 0 failed · 4.1s', ts:'2026-12-26T08:52:44Z'},
+      {type:'shell_output', source:'shell', subject:'go vet ./internal/typedbus/...', value:'0 issues reported', ts:'2026-12-26T08:54:10Z'},
+    ],
+    tool_calls:[
+      {tool:'shell', args:'grep -rn "wsFilter" internal/tui/ | head -40', result:'39 lines · 3.1KB', dur:'0.4s'},
+      {tool:'file_read', args:'internal/tui/filter.go', result:'212 lines', dur:'0.2s'},
+      {tool:'file_write', args:'internal/typedbus/filter.go', result:'+148 -0', dur:'1.9s'},
+      {tool:'shell', args:'go test ./internal/typedbus/ -run Filter -count=1', result:'ok · 12 passed · 14.2KB stdout', dur:'4.1s'},
+      {tool:'shell', args:'go vet ./internal/typedbus/...', result:'no issues', dur:'2.2s'},
+    ],
+  },
+  'task-20261226-0045.0': {
+    session_id:'sess-20261226-1006-b02c', validated:false,
+    validation_error:'terminal step carries process_exit=1; reproduction never reached the dump path',
+    claims:['repro crashes before the dump path — stack points at nil relay sub, not the dump writer'],
+    evidence:[
+      {type:'process_exit', source:'shell', subject:'go run ./cmd/meept --repro-disconnect', value:'exit 1 · panic: runtime error: invalid memory address (nil relay sub)', ts:'2026-12-26T10:09:47Z'},
+      {type:'shell_output', source:'shell', subject:'go run ./cmd/meept --repro-disconnect 2>&1 | tail -20', value:'goroutine 7 [running]: relay.(*Hub).publish(...) internal/typedbus/relay.go:212', ts:'2026-12-26T10:12:31Z'},
+      {type:'file_hash', source:'file_write', subject:'/tmp/repro-disconnect.log', value:'sha256:c04d81f2aae3…7e10 · 4.1KB', ts:'2026-12-26T10:14:02Z'},
+    ],
+    tool_calls:[
+      {tool:'file_read', args:'internal/typedbus/relay.go (publish path)', result:'488 lines', dur:'0.3s'},
+      {tool:'shell', args:'go run ./cmd/meept --repro-disconnect', result:'exit 1 · panic nil relay sub', dur:'12.4s', err:true},
+      {tool:'shell', args:'go run ./cmd/meept --repro-disconnect 2>&1 | tail -20', result:'stack captured · 1.8KB', dur:'11.8s', err:true},
+      {tool:'file_write', args:'/tmp/repro-disconnect.log', result:'4.1KB written', dur:'0.3s'},
+    ],
+  },
+  'task-20261226-0053.1': {
+    session_id:'sess-20261226-0712-c03b', validated:false,
+    validation_error:'3 of 41 series missing from backfill output; reviewer demanded strict rerun',
+    claims:[
+      'backfill wrote 38/41 series for vintages 2019-2024',
+      'missing vintages were skipped, not failed — reviewer flagged as fabricated coverage',
+    ],
+    evidence:[
+      {type:'db_row', source:'db', subject:'bls.series_revision WHERE vintage=2024', value:'41 rows read · 38 written · 3 skipped (CUUR0000SA0,…)', ts:'2026-12-26T07:31:19Z'},
+      {type:'shell_output', source:'shell', subject:'./backfill --vintages 2019-2024 --strict=false', value:'…WARN skipped 3 series: CUUR0000SA0 CUUR0000SA1 LAUCN0400100000000', ts:'2026-12-26T07:33:58Z'},
+      {type:'api_response', source:'web_fetch', subject:'https://api.bls.gov/public/v2/timeseries', value:'HTTP 200 · 812KB json · 41 series payloads', ts:'2026-12-26T07:16:04Z'},
+    ],
+    tool_calls:[
+      {tool:'web_fetch', args:'https://api.bls.gov/public/v2/timeseries (41 series ids)', result:'200 · 812KB', dur:'3.4s'},
+      {tool:'db', args:'bls.series_revision vintage=2024', result:'41 rows', dur:'1.2s'},
+      {tool:'shell', args:'./backfill --vintages 2019-2024 --strict=false', result:'38 written · 3 skipped (WARN)', dur:'58.2s', err:true},
+      {tool:'db', args:'bls.series_revision crosswalk spot-check', result:'12 county rows skipped', dur:'0.9s', err:true},
+    ],
+  },
+  'task-20261226-0061.2': {
+    session_id:'sess-20261226-0424-k04a', validated:true,
+    claims:[
+      'stall localized to kvqPackSegment growth loop (71% CPU at stall point)',
+      'pprof capture archived and hashed for the fix step',
+    ],
+    evidence:[
+      {type:'file_hash', source:'file_write', subject:'traces/stall-q7b-20261226.pprof', value:'sha256:71baf30cc914…42d7 · 18.4MB', ts:'2026-12-26T04:58:22Z'},
+      {type:'process_exit', source:'shell', subject:'go tool pprof -top traces/stall-q7b-20261226.pprof', value:'exit 0 · top30: kvqPackSegment 71.2% CPU', ts:'2026-12-26T05:04:47Z'},
+      {type:'shell_output', source:'shell', subject:'grep -c "kvqPackSegment" pprof_top.txt', value:'1423 hits across 30 frames', ts:'2026-12-26T05:06:11Z'},
+    ],
+    tool_calls:[
+      {tool:'shell', args:'./bench --slice q7b --capture-pprof --until-stall', result:'stall reproduced at t+181s', dur:'214.6s'},
+      {tool:'file_write', args:'traces/stall-q7b-20261226.pprof', result:'18.4MB written', dur:'4.8s'},
+      {tool:'shell', args:'go tool pprof -top traces/stall-q7b-20261226.pprof', result:'top30 · kvqPackSegment 71.2%', dur:'6.1s'},
+    ],
+  },
+};
+
+/* ---------- glyph map ---------- */
+const GLYPH = {
+  // task states
+  pending:'pending', planning:'pending', blocked:'blocked', completed:'completed',
+  failed:'failed', rejected:'failed', cancelled:'failed', awaiting_approval:'awaiting_approval',
+  executing:'running', testing:'running',
+  // step states
+  ready:'pending', scheduled:'running', running:'running', reviewing:'awaiting_approval',
+  approved:'awaiting_approval', skipped:'skipped', needs_info:'blocked',
+};
+
+function glyphHTML(state){
+  const kind = GLYPH[state] || 'pending';
+  switch(kind){
+    case 'completed': return '<span class="glyph g-completed">✔</span>';
+    case 'failed':    return '<span class="glyph g-failed">✘</span>';
+    case 'running':   return '<span class="glyph g-running"><span class="spinner"></span></span>';
+    case 'awaiting_approval': return '<span class="glyph g-awaiting_approval"><span class="padlock">🔒</span></span>';
+    case 'blocked':   return '<span class="glyph g-blocked">⊘</span>';
+    case 'skipped':   return '<span class="glyph g-skipped">↷</span>';
+    default:          return '<span class="glyph g-pending"><span class="dashcircle"></span></span>';
+  }
+}
+
+/* ---------- state ---------- */
+let filter = 'all';
+let selectedTask = null;
+let collapsedGoals = new Set();
+let collapsedPlans = new Set();
+let expandedTasks = new Set(); // expanded step lists
+let inspectorStep = null; // step sequence open in the inspector (level 3); null = level 2
+const visibleTasks = TASKS; // reference; live loop mutates objects
+
+/* ---------- render ---------- */
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function taskMatchesFilter(t){
+  if(filter === 'all') return true;
+  if(filter === 'blocked') return t.state === 'blocked' || t.steps.some(s => s.state === 'needs_info' || s.state === 'blocked');
+  return t.state === filter;
+}
+
+function jobSummary(t){
+  return `<b>${t.completed_jobs}/${t.total_jobs}</b> jobs` + (t.failed_jobs ? ` · <span style="color:var(--err)">${t.failed_jobs}✘</span>` : '');
+}
+
+function renderTree(){
+  const pane = document.getElementById('treePane');
+  let html = '';
+  for(const goal of GOALS){
+    const gCollapsed = collapsedGoals.has(goal.id);
+    const goalPlans = PLANS.filter(p => p.goal_id === goal.id);
+    const goalTasks = TASKS.filter(t => goalPlans.some(p => p.id === t.plan_id));
+    const done = goalTasks.filter(t => t.state === 'completed').length;
+    html += `<div class="goal">
+      <div class="goal-head" data-goal="${goal.id}">
+        <span class="glyph" style="color:var(--faint)">${gCollapsed ? '▸' : '▾'}</span>
+        <span class="gname">${esc(goal.name)}</span>
+        <span class="gstate">${esc(goal.id)}</span>
+        <span class="gbar">${done}/${goalTasks.length} tasks done</span>
+      </div>`;
+    if(!gCollapsed){
+      html += '<div class="goal-body">';
+      for(const plan of goalPlans){
+        const pCollapsed = collapsedPlans.has(plan.id);
+        const planTasks = TASKS.filter(t => t.plan_id === plan.id);
+        html += `<div class="plan-block">
+          <div class="plan-head" data-plan="${plan.id}">
+            <span class="glyph" style="color:var(--faint)">${pCollapsed ? '▸' : '▾'}</span>
+            <span>plan</span>
+            <span class="pstate">${esc(plan.state)}</span>
+            <span class="pmeta">${plan.phases.length} phases · ${plan.phases.reduce((a,p)=>a+p.total_steps,0)} steps</span>
+          </div>`;
+        if(!pCollapsed){
+          html += '<div class="tasks">';
+          for(const t of planTasks){
+            const match = taskMatchesFilter(t);
+            const cls = ['task-row'];
+            if(!match) cls.push('dimmed');
+            if(selectedTask === t.id) cls.push('selected');
+            const tOpen = expandedTasks.has(t.id);
+            html += `<div class="${cls.join(' ')}" data-task="${t.id}" role="button" tabindex="0" aria-expanded="${tOpen}" aria-haspopup="dialog" aria-label="task ${esc(t.name)} · ${esc(t.state)} · open inspector">
+              ${glyphHTML(t.state)}
+              <span class="tid">${esc(t.id)}</span>
+              <span class="chev-t" aria-hidden="true">›</span>
+              <span class="tname">${esc(t.name)}</span>
+              <span class="tmeta">${jobSummary(t)}</span>
+            </div>`;
+            if(tOpen){
+              html += '<div class="steps">';
+              for(const s of t.steps){
+                const runCls = s.state === 'running' ? ' running' : '';
+                let rev = '';
+                if(s.review_verdict === 'rejected' && s.review_reason){
+                  rev = `<div class="revbox">verdict: rejected — ${esc(s.review_reason)}</div>`;
+                }
+                html += `<div class="step-row${runCls} inspectable" data-step="${t.id}.${s.sequence}" role="button" tabindex="0" aria-label="inspect step ${s.sequence}: ${esc(s.description)}">
+                  <span class="sseq">#${String(s.sequence).padStart(2,'0')}</span>
+                  ${glyphHTML(s.state)}
+                  <span class="sdesc">${esc(s.description)}</span>
+                  <span class="sagent">${s.agent_id ? esc(s.agent_id) : ''}</span>
+                  <span class="sstate">${esc(s.state)}</span>
+                </div>${rev}`;
+              }
+              html += '</div>';
+            }
+          }
+          html += '</div>';
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  pane.innerHTML = html;
+  renderCounts();
+  bindTree();
+}
+
+function renderCounts(){
+  const states = ['pending','executing','awaiting_approval','blocked','completed','failed'];
+  let html = '';
+  for(const st of states){
+    let n = 0;
+    if(st === 'failed') n = TASKS.filter(t => ['failed','rejected','cancelled'].includes(t.state)).length;
+    else n = TASKS.filter(t => t.state === st).length;
+    const cls = {executing:'c-running', awaiting_approval:'c-await', blocked:'c-blocked', completed:'c-completed', failed:'c-failed'}[st] || '';
+    html += `<span class="count ${cls}">${esc(st)}<b>${n}</b></span>`;
+  }
+  document.getElementById('counts').innerHTML = html;
+}
+
+/* ---------- detail panel ---------- */
+const STATE_COLOR = {completed:'pos', failed:'err', rejected:'err', cancelled:'err',
+  awaiting_approval:'acc', reviewing:'acc', blocked:'err', needs_info:'err',
+  executing:'run', testing:'run', running:'run', scheduled:'run'};
+
+function fmtAge(iso){
+  const ms = Date.now() - Date.parse(iso);
+  const m = Math.max(0, Math.round(ms / 60000));
+  if(m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  return h + 'h' + (m % 60 ? String(m % 60).padStart(2,'0') + 'm' : '');
+}
+
+function verdictChip(s){
+  if(s.review_verdict === 'rejected') return '<span class="verdict-chip rejected">rejected</span>';
+  if(s.review_verdict === 'approved') return '<span class="verdict-chip approved">approved</span>';
+  if(s.review_verdict === 'needs_info') return '<span class="verdict-chip pending">needs_info</span>';
+  if(s.state === 'reviewing') return '<span class="verdict-chip pending">reviewing…</span>';
+  return '';
+}
+
+/* step groups for the inspector list */
+function stepGroup(s){
+  if(['completed','approved'].includes(s.state)) return 'done';
+  if(['running','scheduled','executing','testing','reviewing'].includes(s.state)) return 'active';
+  return 'queued';
+}
+
+function renderDetail(){
+  const el = document.getElementById('detail');
+  el.classList.remove('slide-in');
+  if(!selectedTask){ el.innerHTML = '<div id="emptyDetail">select a task<br>[j / k / enter]</div>'; return; }
+  const t = TASKS.find(x => x.id === selectedTask);
+  if(!t){ el.innerHTML = '<div id="emptyDetail">select a task</div>'; return; }
+  if(inspectorStep !== null){
+    const s = t.steps.find(x => x.sequence === inspectorStep);
+    if(!s) inspectorStep = null;
+    else return renderStepDetail(el, t, s);
+  }
+  // ---- LEVEL 2: task inspector
+  el.classList.add('slide-in');
+  const sc = STATE_COLOR[t.state] || '';
+  const sesh = TASK_SESSIONS[t.id] || [];
+  const groups = {active:[], queued:[], done:[]};
+  for(const s of t.steps) groups[stepGroup(s)].push(s);
+  let html = `
+    <div class="crumbs" aria-label="breadcrumb">
+      <button class="crumb here" data-crumb="tree">tasks ▸ ${esc(t.id)}</button>
+      <button class="btn close-x" data-crumb="close" aria-label="close inspector">✕ esc</button>
+    </div>
+    <h2>${glyphHTML(t.state)} ${esc(t.name)}</h2>
+    <div class="dtid">${esc(t.id)} · age ${fmtAge(t.created_at)} · <span class="state-chip" style="color:var(--${sc});border-color:var(--${sc})">${esc(t.state)}</span></div>
+    <div class="kv">
+      <span class="k">plan</span><span class="v">${esc(t.plan_id)}</span>
+      <span class="k">goal_id</span><span class="v">${esc(t.goal_id)}</span>
+      <span class="k">project_dir</span><span class="v">${esc(t.project_dir)}</span>
+      <span class="k">assigned_agent</span><span class="v">${t.assigned_agent ? esc(t.assigned_agent) : '<span style="color:var(--faint)">—</span>'}</span>
+      <span class="k">jobs</span><span class="v">${t.completed_jobs}/${t.total_jobs} completed · ${t.failed_jobs} failed</span>
+      <span class="k">token_usage</span><span class="v">${t.token_usage.toLocaleString()}</span>
+      <span class="k">created_at</span><span class="v">${esc(t.created_at)}</span>
+      <span class="k">updated_at</span><span class="v">${esc(t.updated_at)}</span>
+    </div>`;
+  // ---- steps, grouped, clickable into level 3
+  const order = [['active','active'],['queued','queued / blocked'],['done','done']];
+  html += '<h3>steps — click to inspect</h3>';
+  for(const [key,label] of order){
+    if(!groups[key].length) continue;
+    html += `<div class="step-group-h">${label} (${groups[key].length})</div>`;
+    for(const s of groups[key]){
+      const ss = STATE_COLOR[s.state] || '';
+      html += `<div class="d-step step-inspect" role="button" tabindex="0" data-inspect="${s.sequence}" aria-label="inspect step ${s.sequence}: ${esc(s.description)}">
+        <span class="chev-t" aria-hidden="true">›</span>
+        <span class="sseq" style="color:var(--faint);font-size:10px">#${String(s.sequence).padStart(2,'0')}</span>
+        ${glyphHTML(s.state)}
+        <span class="sd">${esc(s.description)}</span>
+        <span class="ss ${ss}" style="${ss?'color:var(--'+ss+')':''}">${esc(s.state)}</span>
+        <span class="verdict-slot">${verdictChip(s)}</span>
+        <span class="sagent" style="color:var(--faint);font-size:10px">${s.agent_id ? esc(s.agent_id) : ''}</span>
+        <span class="sdur">${s.token_usage ? s.token_usage.toLocaleString() + ' tok' : ''}</span>
+      </div>`;
+      if(s.review_verdict === 'rejected' && s.review_reason){
+        html += `<div class="revbox">verdict: rejected — ${esc(s.review_reason)}</div>`;
+      } else if(s.state === 'reviewing'){
+        html += `<div class="revbox" style="border-color:var(--accent);color:var(--accent)">awaiting review · task.approve / task.reject · attention: task_approval</div>`;
+      }
+    }
+  }
+  // ---- linked sessions
+  html += `<h3>linked sessions (${sesh.length})</h3>`;
+  if(!sesh.length){
+    html += '<div style="color:var(--faint);font-size:11px">no linked_sessions</div>';
+  }
+  for(const sid of sesh){
+    const sess = SESSIONS[sid];
+    html += `<div class="sesh">
+      <div class="sesh-head">
+        <span class="sesh-id">${esc(sid)}</span>
+        <span class="sesh-meta">${sess ? esc(sess.agent) + ' · ' + esc(sess.started_at) + ' · ' + sess.turns + ' turns' : 'transcript unavailable'}</span>
+        ${sess ? '<button class="btn" data-tx="' + esc(sid) + '" aria-expanded="false">view transcript</button>' : ''}
+      </div>
+      ${sess ? '<pre class="tx hidden" data-txview="' + esc(sid) + '">' + esc(sess.excerpt.join('\n')) + '</pre>' : ''}
+    </div>`;
+  }
+  const gate = t.state === 'awaiting_approval' || t.steps.some(s => s.state === 'reviewing');
+  html += `<h3>actions</h3><div class="actions">
+    <button class="btn approve" data-act="approve">✔ task.approve</button>
+    <button class="btn reject" data-act="reject">✘ task.reject</button>
+  </div>
+  <div style="margin-top:10px;font-size:10px;color:var(--faint)">orchestrator.task_approval_step_threshold = 5 · attention kinds: task_approval, gate_approval</div>`;
+  el.innerHTML = html;
+  bindDetail(el);
+}
+
+/* ---- LEVEL 3: step evidence view ---- */
+function renderStepDetail(el, t, s){
+  el.classList.add('slide-in');
+  const d = STEP_DETAIL[t.id + '.' + s.sequence] || {};
+  const sc = STATE_COLOR[s.state] || '';
+  const sesh = TASK_SESSIONS[t.id] || [];
+  const sessId = d.session_id || sesh[0];
+  const sess = sessId ? SESSIONS[sessId] : null;
+  let html = `
+    <div class="crumbs" aria-label="breadcrumb">
+      <button class="crumb" data-crumb="tree">tasks</button><span class="chev" aria-hidden="true">▸</span>
+      <button class="crumb" data-crumb="task">${esc(t.id)}</button><span class="chev" aria-hidden="true">▸</span>
+      <button class="crumb here" data-crumb="step">step ${s.sequence}</button>
+      <button class="btn close-x" data-crumb="close" aria-label="close inspector">✕ esc</button>
+    </div>
+    <h2>${glyphHTML(s.state)} step ${String(s.sequence).padStart(2,'0')}</h2>
+    <div class="dtid">${esc(s.description)}</div>
+    <div class="kv">
+      <span class="k">state</span><span class="v ${sc}">${esc(s.state)}</span>
+      <span class="k">agent_id</span><span class="v">${s.agent_id ? esc(s.agent_id) : '<span style="color:var(--faint)">—</span>'}</span>
+      <span class="k">task</span><span class="v">${esc(t.id)}</span>
+      <span class="k">session</span><span class="v">${sessId ? esc(sessId) : '<span style="color:var(--faint)">—</span>'}</span>
+      <span class="k">validated</span><span class="v ${d.validated === true ? 'pos' : 'err'}">${d.validated === undefined ? '—' : d.validated === true ? 'true' : 'false' + (d.validation_error ? ' — ' + esc(d.validation_error) : '')}</span>
+    </div>`;
+  // ---- evidence table
+  const evs = d.evidence || [];
+  html += `<h3>evidence (${evs.length})</h3>`;
+  if(evs.length){
+    html += '<table class="evidence-table"><thead><tr><th>type</th><th>source</th><th>subject</th><th>value</th><th>timestamp</th></tr></thead><tbody>';
+    for(const e of evs){
+      html += `<tr>
+        <td><span class="ev-badge ev-${esc(e.type)}">${esc(e.type)}</span></td>
+        <td class="ev-src">${esc(e.source)}</td>
+        <td class="ev-sub">${esc(e.subject)}</td>
+        <td class="ev-val" role="button" tabindex="0" aria-expanded="false" title="click to expand value"><span class="trunc">${esc(e.value)}</span></td>
+        <td class="ev-ts">${esc(e.ts)}</td>
+      </tr>`;
+    }
+    html += '</tbody></table><div class="ev-hint">click a value to expand · evidence model: pkg/models/evidence.go</div>';
+  } else {
+    html += '<div style="color:var(--faint);font-size:11px">no evidence rows recorded</div>';
+  }
+  // ---- tool-call timeline
+  const tcs = d.tool_calls || [];
+  html += `<h3>tool-call timeline${sess ? ' — ' + esc(sess.agent) : ''}</h3>`;
+  if(tcs.length){
+    html += '<ol class="tl">';
+    tcs.forEach((tc, i) => {
+      html += `<li class="tl-item${tc.err ? ' err' : ''}">
+        <span class="tl-n">t${String(i + 1).padStart(2, '0')}</span><span class="tl-tool">${esc(tc.tool)}</span><span class="tl-args">${esc(tc.args)}</span>
+        <span class="tl-meta">→ ${esc(tc.result)} · ${esc(tc.dur)}</span>
+      </li>`;
+    });
+    html += '</ol>';
+  } else {
+    html += '<div style="color:var(--faint);font-size:11px">no tool calls recorded for this step</div>';
+  }
+  // ---- review verdict
+  if(s.review_verdict){
+    html += `<h3>review</h3><div class="revbox" style="border-color:var(--${s.review_verdict === 'approved' ? 'pos' : 'err'});color:var(--${s.review_verdict === 'approved' ? 'pos' : 'err'})">verdict: ${esc(s.review_verdict)}${s.review_reason ? ' — ' + esc(s.review_reason) : ''}</div>`;
+  } else if(s.state === 'reviewing'){
+    html += `<h3>review</h3><div class="revbox" style="border-color:var(--accent);color:var(--accent)">awaiting review · task.approve / task.reject</div>`;
+  }
+  // ---- claims + token footer
+  html += '<h3>claims</h3>';
+  const claims = d.claims || [];
+  if(claims.length){
+    html += '<ul class="claims">' + claims.map(c => '<li>' + esc(c) + '</li>').join('') + '</ul>';
+  } else {
+    html += '<div style="color:var(--faint);font-size:11px">no claims recorded</div>';
+  }
+  html += `<div class="foot">token_usage (step): ${s.token_usage.toLocaleString()} · task total: ${t.token_usage.toLocaleString()} · transcript: ${sessId ? esc(sessId) : 'n/a'}${sess ? ' · ' + sess.turns + ' turns' : ''}</div>`;
+  el.innerHTML = html;
+  bindDetail(el);
+}
+
+function bindDetail(el){
+  el.querySelectorAll('.crumb').forEach(b => b.addEventListener('click', () => {
+    const crumb = b.dataset.crumb;
+    if(crumb === 'tree'){ closeInspector(); }
+    else if(crumb === 'task'){ inspectorStep = null; renderDetail(); }
+  }));
+  el.querySelectorAll('.step-inspect').forEach(row => {
+    const open = () => { inspectorStep = Number(row.dataset.inspect); renderDetail(); };
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(); } });
+  });
+  el.querySelectorAll('.ev-val').forEach(v => v.addEventListener('click', () => {
+    const open = v.classList.toggle('open');
+    v.setAttribute('aria-expanded', String(open));
+  }));
+  el.querySelectorAll('[data-tx]').forEach(b => b.addEventListener('click', () => {
+    const view = el.querySelector('[data-txview="' + b.dataset.tx + '"]');
+    if(!view) return;
+    const open = view.classList.toggle('hidden');
+    b.setAttribute('aria-expanded', String(!open));
+    b.textContent = open ? 'view transcript' : 'hide transcript';
+  }));
+  el.querySelectorAll('.btn[data-act]').forEach(b => b.addEventListener('click', () => {
+    const t2 = TASKS.find(x => x.id === selectedTask);
+    if(!t2) return;
+    if(b.dataset.act === 'approve'){ t2.state = 'executing'; t2.updated_at = nowISO(); }
+    else { t2.state = 'rejected'; t2.updated_at = nowISO(); }
+    renderTree(); renderDetail();
+  }));
+}
+
+function closeInspector(){
+  selectedTask = null;
+  inspectorStep = null;
+  renderTree(); renderDetail();
+}
+
+function nowISO(){ return new Date().toISOString().replace(/\.\d+Z$/, 'Z'); }
+
+/* ---------- events ---------- */
+function bindTree(){
+  document.querySelectorAll('.goal-head').forEach(el => el.addEventListener('click', () => {
+    const id = el.dataset.goal;
+    collapsedGoals.has(id) ? collapsedGoals.delete(id) : collapsedGoals.add(id);
+    renderTree();
+  }));
+  document.querySelectorAll('.plan-head').forEach(el => el.addEventListener('click', () => {
+    const id = el.dataset.plan;
+    collapsedPlans.has(id) ? collapsedPlans.delete(id) : collapsedPlans.add(id);
+    renderTree();
+  }));
+  document.querySelectorAll('.task-row').forEach(el => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.task;
+      expandedTasks.has(id) ? expandedTasks.delete(id) : expandedTasks.add(id);
+      openInspectorFor(id);
+    });
+    el.addEventListener('keydown', e => {
+      if(e.key === ' '){
+        e.preventDefault();
+        const id = el.dataset.task;
+        expandedTasks.has(id) ? expandedTasks.delete(id) : expandedTasks.add(id);
+        renderTree(); renderDetail();
+      }
+    });
+  });
+}
+
+document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  chip.classList.add('active');
+  filter = chip.dataset.f;
+  renderTree();
+}));
+
+/* keyboard: j/k move selection, enter opens inspector, +/- collapse, esc backs a level */
+const FLAT_ORDER = [];
+(function buildFlat(){
+  for(const p of PLANS) for(const t of TASKS.filter(x => x.plan_id === p.id)) FLAT_ORDER.push(t.id);
+})();
+function openInspectorFor(id){
+  selectedTask = id;
+  inspectorStep = null;
+  renderTree(); renderDetail();
+  const row = document.querySelector(`.task-row[data-task="${id}"]`);
+  if(row) row.scrollIntoView({block:'nearest'});
+}
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape'){
+    if(inspectorStep !== null){ inspectorStep = null; renderDetail(); }
+    else if(selectedTask){ closeInspector(); }
+    return;
+  }
+  if(e.target && e.target.closest && e.target.closest('button, .ev-val')) return;
+  if(e.key === 'j' || e.key === 'ArrowDown' || e.key === 'k' || e.key === 'ArrowUp'){
+    e.preventDefault();
+    let idx = FLAT_ORDER.indexOf(selectedTask);
+    idx = e.key === 'j' || e.key === 'ArrowDown' ? Math.min(idx + 1, FLAT_ORDER.length - 1) : Math.max(idx - 1, 0);
+    if(idx < 0) idx = 0;
+    selectedTask = FLAT_ORDER[idx]; inspectorStep = null;
+    renderTree(); renderDetail();
+    const row = document.querySelector(`.task-row[data-task="${selectedTask}"]`);
+    if(row) row.scrollIntoView({block:'nearest'});
+  } else if(e.key === 'Enter'){
+    if(inspectorStep !== null) return; // step detail: enter already handled by focus
+    if(selectedTask) openInspectorFor(selectedTask);
+  } else if(e.key === '-' || e.key === '_'){
+    if(selectedTask){
+      const t = TASKS.find(x => x.id === selectedTask);
+      collapsedPlans.add(t.plan_id); renderTree();
+    }
+  } else if(e.key === '+' || e.key === '='){
+    collapsedPlans.clear(); collapsedGoals.clear(); renderTree();
+  }
+});
+
+/* tree step rows open the inspector at that step */
+document.addEventListener('click', e => {
+  const srow = e.target.closest && e.target.closest('.step-row.inspectable');
+  if(srow && srow.dataset.step){
+    const [tid, seq] = srow.dataset.step.split('.');
+    selectedTask = tid;
+    inspectorStep = Number(seq);
+    renderTree(); renderDetail();
+  }
+});
+document.addEventListener('keydown', e => {
+  const srow = e.target.closest && e.target.closest('.step-row.inspectable');
+  if(srow && srow.dataset.step && (e.key === 'Enter' || e.key === ' ')){
+    e.preventDefault(); e.stopPropagation();
+    const [tid, seq] = srow.dataset.step.split('.');
+    selectedTask = tid;
+    inspectorStep = Number(seq);
+    renderTree(); renderDetail();
+  }
+});
+
+/* ---------- LIVE feint: advance a pending task through its pipeline ---------- */
+const LIVE_TASK_ID = 'task-20261226-0054'; // dead-source triage list (pending)
+const liveTask = TASKS.find(t => t.id === LIVE_TASK_ID);
+let liveTick = 0;
+
+setInterval(() => {
+  liveTick++;
+  const cur = liveTask.steps.find(s => s.state === 'running');
+  const nextPending = liveTask.steps.find(s => s.state === 'pending');
+
+  if(cur){
+    // running -> completed, then next pending -> running
+    cur.state = 'completed';
+    cur.agent_id = 'agent-crawl-07';
+    liveTask.completed_jobs++;
+    if(nextPending){ nextPending.state = 'running'; nextPending.agent_id = 'agent-crawl-07'; }
+    else {
+      // all steps done: complete the task, then reset the loop for continuous demo
+      liveTask.state = 'completed';
+      liveTask.updated_at = nowISO();
+      setTimeout(() => {
+        liveTask.state = 'pending'; liveTask.completed_jobs = 0;
+        liveTask.steps.forEach(s => { s.state = 'pending'; s.agent_id = null; });
+        if(selectedTask === LIVE_TASK_ID) inspectorStep = null;
+        renderTree(); if(selectedTask === LIVE_TASK_ID) renderDetail();
+      }, 4000);
+    }
+  } else {
+    const p = liveTask.steps.find(s => s.state === 'pending');
+    if(p && liveTask.state === 'pending'){
+      liveTask.state = 'executing';
+      liveTask.assigned_agent = 'agent-crawl-07';
+      p.state = 'running'; p.agent_id = 'agent-crawl-07';
+    }
+  }
+  liveTask.updated_at = nowISO();
+  renderTree();
+  if(selectedTask === LIVE_TASK_ID) renderDetail();
+}, 2600);
+
+/* ---------- init ---------- */
+expandedTasks.add('task-20261226-0042');
+expandedTasks.add('task-20261226-0053');
+TASK_SESSIONS['task-20261226-0054'] = ['sess-20261226-0630-c07a'];
+selectedTask = 'task-20261226-0042';
+renderTree();
+renderDetail();
+</script>
+</body>
+</html>

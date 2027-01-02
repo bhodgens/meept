@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>meept — 103 drawer-detail</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-h:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --mono:ui-monospace,'SF Mono','Cascadia Code',Menlo,monospace;
+    --r:6px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(255,102,0,.045), transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, rgba(0,255,170,.03), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 3px),
+      #000;
+    color:var(--text);
+    font:13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;
+    overflow:hidden; user-select:none;
+  }
+  #app{display:flex;height:100vh;width:1280px;margin:0 auto}
+
+  /* ---------- rail ---------- */
+  #rail{
+    width:68px;flex:0 0 68px;background:var(--panel);
+    border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:2px;
+  }
+  #rail .logo{font-family:var(--mono);font-size:11px;color:var(--primary);
+    letter-spacing:1px;margin-bottom:12px;font-weight:700}
+  .rbtn{width:56px;padding:7px 0 5px;border-radius:var(--r);cursor:pointer;
+    display:flex;flex-direction:column;align-items:center;gap:3px;
+    color:var(--muted);position:relative;border:1px solid transparent}
+  .rbtn svg{width:17px;height:17px}
+  .rbtn span{font-size:9px;letter-spacing:.3px}
+  .rbtn:hover{color:var(--text);background:var(--panel2)}
+  .rbtn.active{color:var(--primary)}
+  .rbtn.active::before{content:'';position:absolute;left:-6px;top:8px;bottom:8px;
+    width:3px;background:var(--primary);border-radius:2px}
+
+  /* ---------- session column ---------- */
+  #sesscol{
+    width:288px;flex:0 0 288px;background:var(--panel);
+    border-right:1px solid var(--border);display:flex;flex-direction:column;
+    overflow:hidden;transition:width .15s,flex-basis .15s}
+  #sesscol.collapsed{width:0;flex-basis:0;border-right:none}
+  .colhead{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;
+    border-bottom:1px solid var(--border)}
+  .colhead h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--text)}
+  .badge{font-family:var(--mono);font-size:10px;color:var(--muted);
+    background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:0 7px}
+  .chev{margin-left:auto;width:20px;height:20px;border-radius:4px;border:1px solid transparent;
+    background:none;color:var(--faint);cursor:pointer;font-size:12px;line-height:1}
+  .chev:hover{color:var(--text);border-color:var(--border-h)}
+  .newbtn{font-size:11px;color:var(--primary);background:var(--panel2);
+    border:1px solid var(--border);border-radius:var(--r);padding:2px 8px;cursor:pointer}
+  .newbtn:hover{border-color:var(--primary)}
+  .pills{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .pill{font-size:10px;padding:3px 8px;border-radius:10px;cursor:pointer;
+    border:1px solid var(--border);color:var(--muted);background:transparent}
+  .pill:hover{color:var(--text);border-color:var(--border-h)}
+  .pill.on{color:#000;background:var(--primary);border-color:var(--primary);font-weight:600}
+  #sesslist{flex:1;overflow-y:auto;padding-bottom:20px}
+  .grp{padding:10px 0 2px}
+  .grph{display:flex;align-items:center;gap:6px;padding:0 12px 4px;
+    font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--faint)}
+  .grph .cnt{font-family:var(--mono)}
+  .row{position:relative;display:flex;align-items:flex-start;gap:8px;
+    padding:6px 10px 6px 14px;cursor:pointer;border-left:2px solid transparent}
+  .row:hover{background:var(--panel2)}
+  .row.sel{background:var(--panel2);border-left-color:var(--primary)}
+  .row.archived{opacity:.42}
+  .dot{width:7px;height:7px;border-radius:50%;margin-top:5px;flex:0 0 7px}
+  .dot.ok{background:var(--pos);box-shadow:0 0 5px rgba(0,255,170,.5)}
+  .dot.running{background:var(--run);box-shadow:0 0 5px rgba(255,204,0,.5);animation:pulse 1.2s infinite}
+  .dot.error{background:var(--err);box-shadow:0 0 5px rgba(255,77,77,.5)}
+  @keyframes pulse{50%{opacity:.4}}
+  .rmain{flex:1;min-width:0}
+  .rname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rmeta{font-family:var(--mono);font-size:10px;color:var(--faint);margin-top:1px}
+  .rtags{display:flex;gap:4px;margin-top:3px;flex-wrap:wrap}
+  .tag{font-size:9px;font-family:var(--mono);padding:0 5px;border-radius:3px;
+    border:1px solid var(--border);color:var(--muted)}
+  .tag.review{color:var(--run);border-color:rgba(255,204,0,.4)}
+  .tag.origin{color:var(--muted)}
+  .ibtn{position:absolute;right:6px;top:6px;width:18px;height:18px;border-radius:4px;
+    border:1px solid var(--border);background:var(--panel);color:var(--faint);
+    font:italic 11px Georgia,serif;cursor:pointer;display:none;line-height:1}
+  .row:hover .ibtn{display:block}
+  .ibtn:hover{color:var(--primary);border-color:var(--primary)}
+  .emptygrp{padding:14px 12px;color:var(--faint);font-size:11px;font-style:italic}
+  .strip{width:18px;flex:0 0 18px;background:var(--panel);border-right:1px solid var(--border);
+    display:none;align-items:flex-start;justify-content:center;padding-top:12px}
+  .strip button{background:none;border:1px solid var(--border);color:var(--faint);
+    border-radius:4px;cursor:pointer;font-size:11px;padding:4px 2px}
+  .strip button:hover{color:var(--primary);border-color:var(--primary)}
+  .strip.show{display:flex}
+
+  /* ---------- chat ---------- */
+  #chat{flex:1;min-width:0;display:flex;flex-direction:column;background:transparent}
+  #chathead{display:flex;align-items:center;gap:10px;padding:10px 16px;
+    border-bottom:1px solid var(--border);background:rgba(16,16,20,.7)}
+  #chathead .dot{margin-top:0}
+  #chname{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #chmeta{font-family:var(--mono);font-size:10px;color:var(--muted);white-space:nowrap}
+  #chatlog{flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:12px}
+  .bub{max-width:70%;padding:8px 12px;border-radius:var(--r);font-size:12.5px;line-height:1.5}
+  .bub .who{font-family:var(--mono);font-size:9px;letter-spacing:.5px;margin-bottom:3px}
+  .bub.user{align-self:flex-end;background:rgba(255,102,0,.1);border:1px solid rgba(255,102,0,.35)}
+  .bub.user .who{color:var(--primary)}
+  .bub.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--border)}
+  .bub.assistant .who{color:var(--muted)}
+  .bub.sys{align-self:center;color:var(--faint);font-family:var(--mono);font-size:10px;
+    background:none;border:none;padding:0}
+  #chatinput{display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--border);
+    background:rgba(16,16,20,.7)}
+  #chatinput input{flex:1;background:var(--panel2);border:1px solid var(--border);
+    border-radius:var(--r);color:var(--text);padding:7px 10px;font:12px system-ui;outline:none}
+  #chatinput input:focus{border-color:var(--primary)}
+  #chatinput button{background:var(--primary);border:none;color:#000;font-weight:700;
+    border-radius:var(--r);padding:0 14px;cursor:pointer;font-size:12px}
+
+  /* ---------- drawer ---------- */
+  #drawer{
+    width:360px;flex:0 0 360px;background:var(--panel);
+    border-left:1px solid var(--border);display:flex;flex-direction:column;
+    overflow:hidden;transition:width .15s,flex-basis .15s}
+  #drawer.collapsed{width:0;flex-basis:0;border-left:none}
+  #dtabs{display:flex;align-items:center;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--border)}
+  .dtab{font-size:11px;letter-spacing:.5px;padding:5px 12px;cursor:pointer;color:var(--muted);
+    border:1px solid transparent;border-bottom:none;border-radius:var(--r) var(--r) 0 0}
+  .dtab:hover{color:var(--text)}
+  .dtab.on{color:var(--primary);background:var(--panel2);border-color:var(--border)}
+  #dtabs .chev{margin-left:auto;margin-bottom:4px}
+  #dbody{flex:1;overflow-y:auto;padding:12px}
+  .dhead{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+  .dhead h3{font-size:13px;flex:1;min-width:0;word-break:break-word}
+  .chip{font-family:var(--mono);font-size:9px;padding:1px 6px;border-radius:3px;white-space:nowrap}
+  .chip.ok{color:var(--pos);border:1px solid rgba(0,255,170,.4)}
+  .chip.running{color:var(--run);border:1px solid rgba(255,204,0,.4)}
+  .chip.error{color:var(--err);border:1px solid rgba(255,77,77,.4)}
+  .chip.review{color:#000;background:var(--run);font-weight:700}
+  .chip.mut{color:var(--muted);border:1px solid var(--border)}
+  .subtabs{display:flex;gap:2px;margin:10px 0;border:1px solid var(--border);
+    border-radius:var(--r);padding:2px;background:var(--panel2)}
+  .stab{flex:1;text-align:center;font-size:10px;padding:4px 0;cursor:pointer;
+    color:var(--muted);border-radius:4px}
+  .stab:hover{color:var(--text)}
+  .stab.on{background:rgba(255,102,0,.15);color:var(--primary)}
+  .kv{display:grid;grid-template-columns:92px 1fr;gap:3px 10px;font-size:11.5px;margin-bottom:12px}
+  .kv dt{color:var(--faint)}
+  .kv dd{font-family:var(--mono);font-size:11px;color:var(--text);word-break:break-all}
+  .kv dd.copy{cursor:pointer}
+  .kv dd.copy:hover{color:var(--primary)}
+  .sect{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--faint);
+    margin:14px 0 6px;display:flex;align-items:center;gap:8px}
+  .sect::after{content:'';flex:1;height:1px;background:var(--border)}
+  .task{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);
+    border-radius:var(--r);margin-bottom:4px;background:rgba(22,22,28,.6);font-size:11.5px}
+  .task .tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tchip{font-family:var(--mono);font-size:9px;padding:0 6px;border-radius:3px;flex:0 0 auto}
+  .tchip.done{color:var(--pos);border:1px solid rgba(0,255,170,.4)}
+  .tchip.running{color:var(--run);border:1px solid rgba(255,204,0,.4)}
+  .tchip.failed{color:var(--err);border:1px solid rgba(255,77,77,.4)}
+  .tchip.queued{color:var(--faint);border:1px solid var(--border)}
+  .plan{border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;margin-bottom:6px;
+    background:rgba(22,22,28,.6)}
+  .plan .pn{font-size:11.5px;display:flex;justify-content:space-between;gap:8px}
+  .plan .pm{font-family:var(--mono);font-size:10px;color:var(--faint);margin-top:2px}
+  .pbar{height:3px;background:var(--panel2);border-radius:2px;margin-top:6px;overflow:hidden}
+  .pbar i{display:block;height:100%;background:var(--primary)}
+  .trace{font-family:var(--mono);font-size:10.5px;line-height:1.8;color:var(--muted)}
+  .trace b{color:var(--text);font-weight:600}
+  .trace .lat{color:var(--faint)}
+  .trace .r{color:var(--primary)}
+  .toolchips{display:flex;gap:4px;flex-wrap:wrap}
+  /* global plans tab + changes tab */
+  .card{border:1px solid var(--border);border-radius:var(--r);padding:9px 11px;margin-bottom:7px;
+    background:rgba(22,22,28,.6)}
+  .card .cn{font-size:12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .card .cm{font-family:var(--mono);font-size:10px;color:var(--faint);margin-top:3px}
+  .chg{border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;margin-bottom:7px;
+    background:rgba(22,22,28,.6)}
+  .chg .cn{font-size:11.5px}
+  .chg .cm{font-family:var(--mono);font-size:10px;color:var(--faint);margin:2px 0 6px}
+  .diff{font-family:var(--mono);font-size:10px;background:#000;border:1px solid var(--border);
+    border-radius:4px;padding:5px 7px;margin-bottom:7px;line-height:1.6}
+  .diff .add{color:var(--pos)} .diff .del{color:var(--err)}
+  .chgbtns{display:flex;gap:6px}
+  .abtn{font-size:10px;padding:2px 10px;border-radius:4px;cursor:pointer;background:none}
+  .abtn.ap{color:var(--pos);border:1px solid rgba(0,255,170,.4)}
+  .abtn.rj{color:var(--err);border:1px solid rgba(255,77,77,.4)}
+  .abtn:hover{background:rgba(255,255,255,.04)}
+  .dstrip{width:18px;flex:0 0 18px;background:var(--panel);border-left:1px solid var(--border);
+    display:none;align-items:flex-start;justify-content:center;padding-top:12px}
+  .dstrip button{background:none;border:1px solid var(--border);color:var(--faint);
+    border-radius:4px;cursor:pointer;font-size:11px;padding:4px 2px}
+  .dstrip button:hover{color:var(--primary);border-color:var(--primary)}
+  .dstrip.show{display:flex}
+
+  /* ---------- context menu / dialogs / toast ---------- */
+  #ctx{position:fixed;z-index:50;display:none;min-width:168px;background:var(--panel2);
+    border:1px solid var(--border-h);border-radius:var(--r);padding:4px;
+    box-shadow:0 8px 24px rgba(0,0,0,.6)}
+  #ctx .mi{font-size:12px;padding:6px 10px;border-radius:4px;cursor:pointer;display:flex;gap:8px}
+  #ctx .mi:hover{background:rgba(255,102,0,.12);color:var(--primary)}
+  #ctx .mi.danger:hover{background:rgba(255,77,77,.1);color:var(--err)}
+  #ctx .mi kbd{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--faint)}
+  #ctx hr{border:none;border-top:1px solid var(--border);margin:4px 2px}
+  .ovl{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:none;
+    align-items:center;justify-content:center}
+  .ovl.show{display:flex}
+  .dlg{width:320px;background:var(--panel2);border:1px solid var(--border-h);
+    border-radius:var(--r);padding:16px}
+  .dlg h4{font-size:13px;margin-bottom:10px}
+  .dlg input{width:100%;background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--r);color:var(--text);padding:7px 10px;font:12.5px system-ui;outline:none}
+  .dlg input:focus{border-color:var(--primary)}
+  .dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .dlg button{font-size:11.5px;padding:5px 14px;border-radius:var(--r);cursor:pointer;
+    background:none;border:1px solid var(--border);color:var(--muted)}
+  .dlg button.go{background:var(--primary);border-color:var(--primary);color:#000;font-weight:700}
+  .dlg button.del{color:var(--err);border-color:rgba(255,77,77,.5)}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:70;
+    background:var(--panel2);border:1px solid var(--border-h);border-left:3px solid var(--primary);
+    border-radius:var(--r);padding:8px 14px;font-size:12px;opacity:0;pointer-events:none;
+    transition:opacity .2s,transform .2s;font-family:var(--mono)}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--border-h)}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <nav id="rail">
+    <div class="logo">mpt</div>
+    <!-- sections injected -->
+  </nav>
+
+  <aside id="sesscol">
+    <div class="colhead">
+      <h2>sessions</h2>
+      <span class="badge" id="scount"></span>
+      <button class="newbtn" id="newbtn">+ new</button>
+      <button class="chev" id="collapseCol" title="collapse column">&#x203a;</button>
+    </div>
+    <div class="pills" id="pills"></div>
+    <div id="sesslist"></div>
+  </aside>
+  <div class="strip" id="colStrip"><button id="expandCol">&#x2039;</button></div>
+
+  <main id="chat">
+    <header id="chathead">
+      <span class="dot" id="chdot"></span>
+      <span id="chname"></span>
+      <span id="chmeta"></span>
+      <span id="chchips" style="display:flex;gap:4px;margin-left:auto"></span>
+    </header>
+    <div id="chatlog"></div>
+    <div id="chatinput">
+      <input id="msgbox" placeholder="message session&#8230;  (arrows = browse, i = inspect)">
+      <button id="send">send</button>
+    </div>
+  </main>
+
+  <aside id="drawer">
+    <div id="dtabs">
+      <div class="dtab on" data-tab="session">session</div>
+      <div class="dtab" data-tab="plans">plans</div>
+      <div class="dtab" data-tab="changes">changes</div>
+      <button class="chev" id="collapseDrawer" title="collapse drawer">&#x2039;</button>
+    </div>
+    <div id="dbody"></div>
+  </aside>
+  <div class="dstrip" id="drawerStrip"><button id="expandDrawer">&#x203a;</button></div>
+
+</div>
+
+<div id="ctx"></div>
+
+<div class="ovl" id="renameOvl">
+  <div class="dlg">
+    <h4>Rename session</h4>
+    <input id="renameInput" spellcheck="false">
+    <div class="btns">
+      <button id="renameCancel">cancel</button>
+      <button class="go" id="renameGo">rename</button>
+    </div>
+  </div>
+</div>
+
+<div class="ovl" id="deleteOvl">
+  <div class="dlg">
+    <h4>Delete session?</h4>
+    <p style="font-size:12px;color:var(--muted)" id="delText"></p>
+    <div class="btns">
+      <button id="delCancel">cancel</button>
+      <button class="del" id="delGo">delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ============================== data ============================== */
+const P = { meept:'#ff6600', 'strategist-usa':'#00ffaa', longmemeval:'#ffcc00', ungrouped:'#55555e' };
+
+const SESSIONS = [
+ {id:'s-8f3a21',name:'classifier iteration wave',project:'meept',state:'ok',msgs:84,last:'4m',review:false,origin:'human',
+  created:'2026-12-19',model:'opus-4.6',tokens:'412.8k tok · $6.10',
+  tasks:[['sweep e2e classifier evals','done'],['tune gate thresholds -p 2','done'],['backfill port-swipe corpus','running'],['write iteration report','queued']],
+  plans:[{n:'classifier-iteration campaign',st:'active',p:72},{n:'eval corpus regeneration',st:'draft',p:15}],
+  trace:[['14:02:11','router','claude-haiku-4.5','212ms · 1.2k tok'],['14:02:14','worker:eval','opus-4.6','4.8s · 31k tok'],['14:02:19','gate','local-qwen-30b','640ms · 2.1k tok']],
+  tools:['memory','metrics','search']},
+ {id:'s-c41d07',name:'fixwave regression review',project:'meept',state:'running',msgs:37,last:'now',review:true,origin:'agent',
+  created:'2026-12-24',model:'opus-4.6',tokens:'188.2k tok · $2.84',
+  tasks:[['review fix commits 041-048','done'],['diff-audit touched call sites','running'],['re-run touched suites','queued'],['file regression notes','queued']],
+  plans:[{n:'fixwave regression review',st:'active',p:41}],
+  trace:[['14:06:02','router','claude-haiku-4.5','188ms · 0.9k tok'],['14:06:05','worker:diff','opus-4.6','6.1s · 44k tok']],
+  tools:['memory','changes']},
+ {id:'s-1b9e55',name:'bench gate flake triage',project:'meept',state:'ok',msgs:22,last:'1h',review:false,origin:'human',
+  created:'2026-12-23',model:'sonnet-4.6',tokens:'96.4k tok · $0.97',
+  tasks:[['reproduce meept-bench flake','done'],['isolate timing race','done'],['patch retry budget','done']],
+  plans:[{n:'bench flake triage',st:'done',p:100}],
+  trace:[['12:40:33','router','claude-haiku-4.5','201ms · 1.0k tok'],['12:40:36','worker:bench','sonnet-4.6','3.4s · 18k tok']],
+  tools:['metrics']},
+ {id:'s-77aa02',name:'daemon async turn migration',project:'meept',state:'error',msgs:51,last:'12m',review:true,origin:'agent',
+  created:'2026-12-21',model:'opus-4.6',tokens:'301.5k tok · $4.52',
+  tasks:[['map turn lifecycle state machine','done'],['port bus handlers to async','done'],['migrate WS relay paths','failed'],['e2e double-parity pass','queued']],
+  plans:[{n:'async turn migration',st:'active',p:63}],
+  trace:[['13:58:41','router','claude-haiku-4.5','195ms · 1.1k tok'],['13:58:44','worker:bus','opus-4.6','7.2s · 52k tok'],['13:58:52','e2e','local-qwen-30b','timeout after 30s']],
+  tools:['memory','changes','search']},
+ {id:'s-e02c19',name:'e2e harness parity',project:'meept',state:'ok',msgs:12,last:'3h',review:false,origin:'voice',
+  created:'2026-12-22',model:'sonnet-4.6',tokens:'54.1k tok · $0.54',
+  tasks:[['audit fake/daemon parity list','done'],['add missing fake frames','running'],['re-record goldens','queued']],
+  plans:[{n:'e2e parity audit',st:'active',p:55}],
+  trace:[['10:12:07','router','claude-haiku-4.5','176ms · 0.8k tok'],['10:12:09','worker:tests','sonnet-4.6','2.9s · 12k tok']],
+  tools:['memory']},
+ {id:'s-5d80f3',name:'AZ-SEN poll ingest',project:'strategist-usa',state:'ok',msgs:64,last:'26m',review:false,origin:'agent',
+  created:'2026-12-18',model:'sonnet-4.6',tokens:'220.9k tok · $2.21',
+  tasks:[['pull AZ pollster feeds','done'],['normalize cross-tabs','done'],['QA weighted deltas','running'],['publish ingest report','queued']],
+  plans:[{n:'poll ingest pipeline',st:'active',p:80}],
+  trace:[['13:44:12','router','claude-haiku-4.5','183ms · 0.9k tok'],['13:44:15','worker:ingest','sonnet-4.6','4.2s · 24k tok']],
+  tools:['memory','metrics']},
+ {id:'s-93bb48',name:'debate watch pipeline',project:'strategist-usa',state:'running',msgs:9,last:'2m',review:false,origin:'human',
+  created:'2026-12-25',model:'sonnet-4.6',tokens:'31.7k tok · $0.32',
+  tasks:[['stand up transcript watcher','running'],['clip + tag key moments','queued'],['draft rapid-response memo','queued']],
+  plans:[{n:'debate night coverage',st:'active',p:22}],
+  trace:[['14:08:29','router','claude-haiku-4.5','171ms · 0.7k tok']],
+  tools:['memory']},
+ {id:'s-40ce66',name:'fundraising copy pass',project:'strategist-usa',state:'ok',msgs:31,last:'5h',review:false,origin:'human',
+  created:'2026-12-20',model:'opus-4.6',tokens:'140.3k tok · $2.10',
+  tasks:[['revise prospectus intro','done'],['tighten call-to-action blocks','done'],['legal pass on claims','done']],
+  plans:[{n:'fundraising doc revision',st:'done',p:100}],
+  trace:[['09:02:44','router','claude-haiku-4.5','164ms · 0.8k tok'],['09:02:47','writer','opus-4.6','5.5s · 38k tok']],
+  tools:['memory']},
+ {id:'s-28fa91',name:'county shapefile QA',project:'strategist-usa',state:'error',msgs:17,last:'1d',review:true,origin:'agent',
+  created:'2026-12-16',model:'sonnet-4.6',tokens:'72.6k tok · $0.73',
+  tasks:[['load AZ county shapefiles','done'],['validate topology','failed'],['flag boundary mismatches','queued']],
+  plans:[{n:'geo data QA',st:'active',p:35}],
+  trace:[['22:15:03','router','claude-haiku-4.5','169ms · 0.7k tok'],['22:15:05','worker:geo','sonnet-4.6','geometry error · 12k tok']],
+  tools:['metrics']},
+ {id:'s-b61e12',name:'run-42 scoring',project:'longmemeval',state:'running',msgs:44,last:'8m',review:false,origin:'agent',
+  created:'2026-12-24',model:'local-qwen-30b',tokens:'88.0k tok · $0.00',
+  tasks:[['score run-42 transcripts','running'],['aggregate per-domain accuracy','queued'],['compare vs run-41 baseline','queued']],
+  plans:[{n:'eval run 42',st:'active',p:48}],
+  trace:[['14:00:51','router','local-qwen-30b','310ms · 1.4k tok'],['14:00:55','scorer','local-qwen-30b','9.8s · 40k tok']],
+  tools:['metrics']},
+ {id:'s-7fc3a8',name:'needle gen v3',project:'longmemeval',state:'ok',msgs:28,last:'6h',review:false,origin:'human',
+  created:'2026-12-21',model:'sonnet-4.6',tokens:'105.2k tok · $1.05',
+  tasks:[['design needle templates','done'],['generate v3 corpus','done'],['spot-check 50 samples','done']],
+  plans:[{n:'needle corpus v3',st:'done',p:100}],
+  trace:[['08:20:18','router','claude-haiku-4.5','158ms · 0.6k tok'],['08:20:21','generator','sonnet-4.6','6.6s · 41k tok']],
+  tools:['memory']},
+ {id:'s-a39d74',name:'distractor ablation',project:'longmemeval',state:'ok',msgs:15,last:'2d',review:false,origin:'agent',
+  created:'2026-12-18',model:'local-qwen-30b',tokens:'52.4k tok · $0.00',
+  tasks:[['ablate distractor density 0/2/8','done'],['log retrieval hit-rates','done']],
+  plans:[{n:'distractor ablation grid',st:'done',p:100}],
+  trace:[['16:33:40','router','local-qwen-30b','288ms · 1.1k tok'],['16:33:44','scorer','local-qwen-30b','4.1s · 14k tok']],
+  tools:['metrics']},
+ {id:'s-d12b57',name:'scratch: kvq bench notes',project:'ungrouped',state:'ok',msgs:6,last:'40m',review:false,origin:'voice',
+  created:'2026-12-25',model:'claude-haiku-4.5',tokens:'9.8k tok · $0.03',
+  tasks:[['dictate kvq baseline notes','done']],
+  plans:[],
+  trace:[['13:30:22','router','claude-haiku-4.5','148ms · 0.4k tok']],
+  tools:[]},
+ {id:'s-f48c03',name:'inbox triage',project:'ungrouped',state:'ok',msgs:3,last:'9h',review:false,origin:'human',
+  created:'2026-12-24',model:'claude-haiku-4.5',tokens:'6.1k tok · $0.02',
+  tasks:[['sort overnight mail','done']],
+  plans:[],
+  trace:[['05:11:08','router','claude-haiku-4.5','141ms · 0.3k tok']],
+  tools:[]},
+];
+
+/* chat transcripts: handcrafted for the headline sessions, templated otherwise */
+const CHATS = {
+ 's-c41d07':[
+  ['user','fixwave regression review — walk commits 041-048 and flag anything that touches shared call sites.'],
+  ['assistant','Parsed the 8 fix commits. 044 (kv engine) and 047 (gate cells) both touch <b>loopres/kv_layout.go</b> — flagging as a shared-boundary risk. Two touched suites are currently re-running.'],
+  ['sys','worker:diff · opus-4.6 · 44k tok · 6.1s'],
+  ['user','what is still pending on the diff audit?'],
+  ['assistant','3 of 11 touched files audited. Remaining: kv_engine.go, bench_gate.go, and the two golden testdata diffs. Needs-review flag stays on until the gate re-run is green.'],
+ ],
+ 's-77aa02':[
+  ['user','resume the async turn migration — the WS relay port failed overnight.'],
+  ['assistant','The relay port failed on <b>frame ordering</b>: the async bus reorders progress frames vs turn-terminal frames under backpressure. I have a patch queued that sequences per-turn, but the e2e parity pass must run before merge.'],
+  ['sys','e2e · local-qwen-30b · timeout after 30s'],
+  ['user','keep the session open, I want to see the parity diff before it merges.'],
+ ],
+};
+function chatFor(s){
+  if (CHATS[s.id]) return CHATS[s.id];
+  return [
+    ['user','pick up '+s.name+' — where did we leave off?'],
+    ['assistant','Last activity was '+s.last+' ago ('+s.msgs+' messages). '+
+      (s.tasks[0] ? 'Next open item: <b>'+s.tasks.find(t=>t[1]!=='done')?.[0] || s.tasks[0][0]+'</b>.' : 'No open tasks on this session.')],
+    ['sys','router · '+s.model+' · '+s.trace[0][3]],
+  ];
+}
+
+const GLOBAL_PLANS = [
+ {n:'classifier-iteration campaign',p:'meept',st:'active',by:'s-8f3a21',pc:72,leaf:'18 leaves · 13 closed'},
+ {n:'fixwave regression review',p:'meept',st:'active',by:'s-c41d07',pc:41,leaf:'9 leaves · 4 closed'},
+ {n:'async turn migration',p:'meept',st:'active',by:'s-77aa02',pc:63,leaf:'22 leaves · 14 closed · 1 failed'},
+ {n:'poll ingest pipeline',p:'strategist-usa',st:'active',by:'s-5d80f3',pc:80,leaf:'7 leaves · 6 closed'},
+ {n:'debate night coverage',p:'strategist-usa',st:'active',by:'s-93bb48',pc:22,leaf:'6 leaves · 1 closed'},
+];
+const CHANGES = [
+ {s:'s-77aa02',n:'sequence WS progress frames per-turn',f:'internal/tui/relay.go',diff:['- go h.sendProgress(f)','+ for _, f := range turnFrames { h.sendOrdered(f) }'],risk:'med'},
+ {s:'s-c41d07',n:'gate: re-run touched suites after kv fix',f:'internal/bench/gate.go',diff:['+ t.Run("kv_layout", sub)','+ require.NoError(t, err)'],risk:'low'},
+ {s:'s-5d80f3',n:'normalize AZ cross-tab weights',f:'pipeline/ingest/az.go',diff:['- w = poll.N','+ w = poll.N * poll.weightMode'],risk:'med'},
+ {s:'s-b61e12',n:'run-42 aggregate: drop warmup turns',f:'eval/scorer.py',diff:['- rows = turns','+ rows = turns[2:]'],risk:'low'},
+];
+
+const RAIL = [
+ ['sessions','M4 5h16v11H10l-5 4V5z'],
+ ['plans','M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5'],
+ ['agents','M8 8h8v8H8V8zM4 10h2M4 14h2M18 10h2M18 14h2M10 4v2M14 4v2M10 18v2M14 18v2'],
+ ['overwatch','M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6zM12 12m-2.5 0a2.5 2.5 0 105 0 2.5 2.5 0 10-5 0'],
+ ['queue','M4 6h16M4 10h16M4 14h10M4 18h7'],
+ ['automations','M13 3L5 13h5l-1 8 8-10h-5l1-8z'],
+];
+
+/* ============================== state ============================== */
+let activeId = 's-c41d07';
+let drawerTab = 'session', drawerSub = 'overview';
+let filter = 'all';
+let archived = new Set();
+let menuFor = null;
+
+const $ = s => document.querySelector(s);
+const byId = id => SESSIONS.find(s => s.id === id);
+const esc = t => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+/* ============================== rail ============================== */
+$('#rail').insertAdjacentHTML('beforeend', RAIL.map(([n,d],i)=>
+ `<div class="rbtn${i===0?' active':''}" data-n="${n}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>
+    <span>${n}</span></div>`).join(''));
+
+/* ============================== session list ============================== */
+const FILTERS = [['all','all'],['review','needs review'],['human','human'],['agent','agent'],['voice','voice']];
+$('#pills').innerHTML = FILTERS.map(([k,l])=>
+ `<button class="pill${k==='all'?' on':''}" data-f="${k}">${l}</button>`).join('');
+$('#pills').addEventListener('click', e => {
+  const b = e.target.closest('.pill'); if(!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll('.pill').forEach(p=>p.classList.toggle('on', p===b));
+  renderList();
+});
+
+function visible(s){
+  if (archived.has(s.id)) return filter==='all';
+  if (filter==='all') return true;
+  if (filter==='review') return s.review;
+  return s.origin===filter;
+}
+
+function renderList(){
+  const groups = ['meept','strategist-usa','longmemeval','ungrouped'];
+  let html = '', shown = 0;
+  for (const g of groups){
+    const rows = SESSIONS.filter(s=>s.project===g && visible(s));
+    if (!rows.length) continue;
+    shown += rows.length;
+    html += `<div class="grp"><div class="grph"><span style="color:${P[g]}">&#9632;</span>
+      ${g==='ungrouped'?'ungrouped':g} <span class="cnt">${rows.length}</span></div>`;
+    html += rows.map(s=>`
+      <div class="row${s.id===activeId?' sel':''}${archived.has(s.id)?' archived':''}" data-id="${s.id}">
+        <span class="dot ${s.state}"></span>
+        <div class="rmain">
+          <div class="rname">${archived.has(s.id)?'&#128465; ':''}${esc(s.name)}</div>
+          <div class="rmeta">${s.msgs} msgs &middot; ${s.last}</div>
+          <div class="rtags">
+            ${s.review?'<span class="tag review">review</span>':''}
+            <span class="tag origin">${s.origin}</span>
+          </div>
+        </div>
+        <button class="ibtn" data-i="${s.id}" title="inspect in drawer (i)">i</button>
+      </div>`).join('');
+    html += '</div>';
+  }
+  if (!shown) html = '<div class="emptygrp">no sessions match this filter</div>';
+  $('#sesslist').innerHTML = html;
+  $('#scount').textContent = shown;
+}
+
+/* row interactions: click select, right-click menu, 'i' inspect */
+$('#sesslist').addEventListener('click', e => {
+  const ib = e.target.closest('.ibtn');
+  if (ib){ openDetail(ib.dataset.i); return; }
+  const row = e.target.closest('.row');
+  if (row) selectSession(row.dataset.id);
+});
+$('#sesslist').addEventListener('contextmenu', e => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  e.preventDefault();
+  openMenu(row.dataset.id, e.clientX, e.clientY);
+});
+
+/* ============================== selection + chat ============================== */
+function selectSession(id){
+  activeId = id;
+  renderList(); renderChat();
+  if (drawerTab==='session') renderDrawer();
+}
+function renderChat(){
+  const s = byId(activeId);
+  $('#chdot').className = 'dot '+s.state;
+  $('#chname').textContent = s.name;
+  $('#chmeta').textContent = `${s.project} · ${s.msgs} msgs · ${s.last} · ${s.model}`;
+  $('#chchips').innerHTML =
+    `<span class="chip ${s.state}">${s.state}</span>` +
+    (s.review?'<span class="chip review">needs review</span>':'');
+  $('#chatlog').innerHTML = chatFor(s).map(([w,t])=>
+    w==='sys' ? `<div class="bub sys">${esc(t)}</div>`
+      : `<div class="bub ${w}"><div class="who">${w==='user'?'you':'agent'}</div>${t}</div>`).join('');
+  $('#chatlog').scrollTop = 1e6;
+}
+$('#send').addEventListener('click', ()=>{
+  const v = $('#msgbox').value.trim(); if(!v) return;
+  $('#chatlog').insertAdjacentHTML('beforeend',
+    `<div class="bub user"><div class="who">you</div>${esc(v)}</div>`);
+  $('#msgbox').value=''; $('#chatlog').scrollTop = 1e6;
+  toast('mock — not wired to a daemon');
+});
+$('#msgbox').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#send').click(); });
+$('#newbtn').addEventListener('click', ()=>toast('mock — new-session request armed, not wired'));
+
+/* ============================== drawer ============================== */
+document.querySelectorAll('.dtab').forEach(t=>t.addEventListener('click',()=>{
+  drawerTab = t.dataset.tab; renderDrawer();
+}));
+
+function renderDrawer(){
+  document.querySelectorAll('.dtab').forEach(t=>t.classList.toggle('on', t.dataset.tab===drawerTab));
+  const body = $('#dbody');
+  if (drawerTab==='session') body.innerHTML = sessionTabHTML();
+  else if (drawerTab==='plans') body.innerHTML = plansTabHTML();
+  else body.innerHTML = changesTabHTML();
+}
+$('#dbody').addEventListener('click', e=>{
+  const st = e.target.closest('.stab');
+  if (st){ drawerSub = st.dataset.sub; renderDrawer(); return; }
+  const cp = e.target.closest('[data-copy]');
+  if (cp){ copyText(cp.dataset.copy); return; }
+  const ab = e.target.closest('.abtn');
+  if (ab){ toast(ab.classList.contains('ap')?'change approved (mock)':'change rejected (mock)'); return; }
+});
+
+function sessionTabHTML(){
+  const s = byId(activeId);
+  const subs = [['overview','overview'],['tasks','tasks'],['plans','plans'],['trace','trace']];
+  let inner = '';
+  if (drawerSub==='overview'){
+    inner = `
+    <dl class="kv">
+      <dt>id</dt><dd class="copy" data-copy="${s.id}" title="click to copy">${s.id}</dd>
+      <dt>project</dt><dd>${s.project}</dd>
+      <dt>created</dt><dd>${s.created}</dd>
+      <dt>last active</dt><dd>${s.last} ago</dd>
+      <dt>origin</dt><dd>${s.origin}</dd>
+      <dt>model</dt><dd>${s.model}</dd>
+      <dt>tokens</dt><dd>${s.tokens}</dd>
+      <dt>messages</dt><dd>${s.msgs}</dd>
+    </dl>
+    <div class="sect">tool panels (folded here)</div>
+    ${s.tools.length ? `<div class="toolchips">${s.tools.map(t=>`<span class="chip mut">${t}</span>`).join('')}</div>`
+      : '<div style="color:var(--faint);font-size:11px">no tool panels open</div>'}
+    <div class="sect">summary</div>
+    <div style="font-size:11.5px;color:var(--muted);line-height:1.6">
+      ${s.msgs} messages, ${s.tasks.length} tasks (${s.tasks.filter(t=>t[1]==='done').length} done),
+      ${s.plans.length} linked plan${s.plans.length===1?'':'s'}.
+      ${s.review?'<b style="color:var(--run)">Pending changes need review.</b>':''}
+      ${s.state==='error'?'<b style="color:var(--err)">Last turn errored — see trace.</b>':''}
+    </div>`;
+  } else if (drawerSub==='tasks'){
+    inner = s.tasks.map(([n,st])=>`<div class="task"><span class="tt">${esc(n)}</span><span class="tchip ${st}">${st}</span></div>`).join('')
+      || '<div style="color:var(--faint);font-size:11px">no tasks on this session</div>';
+  } else if (drawerSub==='plans'){
+    inner = s.plans.map(p=>`
+      <div class="plan"><div class="pn"><span>${esc(p.n)}</span><span class="tchip ${p.st==='done'?'done':'running'}">${p.st}</span></div>
+      <div class="pm">linked from this session · ${p.p}%</div>
+      <div class="pbar"><i style="width:${p.p}%"></i></div></div>`).join('')
+      || '<div style="color:var(--faint);font-size:11px">no plans linked from this session</div>';
+  } else {
+    inner = `<div class="trace">` + s.trace.map(([t,r,m,lat])=>
+      `${t} <span class="r">${esc(r)}</span> &rarr; <b>${esc(m)}</b> <span class="lat">${esc(lat)}</span>`).join('<br>') + `</div>
+      <div class="sect">notes</div>
+      <div style="font-size:11px;color:var(--faint)">Dispatch trace for the latest turns (C5 endpoint, lazy-expanded in prod). Same source the chat bubble popover reads.</div>`;
+  }
+  return `
+  <div class="dhead"><h3>${esc(s.name)}</h3>
+    <span class="chip ${s.state}">${s.state}</span>
+    <span class="chip mut">${s.origin}</span>
+    ${s.review?'<span class="chip review">review</span>':''}</div>
+  <div class="subtabs">${subs.map(([k,l])=>
+    `<div class="stab${k===drawerSub?' on':''}" data-sub="${k}">${l}</div>`).join('')}</div>
+  ${inner}`;
+}
+
+function plansTabHTML(){
+  return `<div class="sect" style="margin-top:0">all plans</div>` + GLOBAL_PLANS.map(p=>`
+    <div class="card"><div class="cn"><span>${esc(p.n)}</span>
+      <span class="tchip ${p.st==='done'?'done':'running'}">${p.st}</span></div>
+      <div class="cm">${p.p} · src ${p.by} · ${p.leaf}</div>
+      <div class="pbar"><i style="width:${p.pc}%"></i></div></div>`).join('');
+}
+function changesTabHTML(){
+  return `<div class="sect" style="margin-top:0">pending changes (${CHANGES.length})</div>` + CHANGES.map(c=>{
+    const s = byId(c.s);
+    return `<div class="chg"><div class="cn">${esc(c.n)}</div>
+      <div class="cm">${s.name} · ${esc(c.f)} · risk ${c.risk}</div>
+      <div class="diff">${c.diff.map(l=> l.startsWith('+')?`<span class="add">${esc(l)}</span>`:`<span class="del">${esc(l)}</span>`).join('<br>')}</div>
+      <div class="chgbtns"><button class="abtn ap">approve</button><button class="abtn rj">reject</button></div>
+    </div>`;}).join('');
+}
+
+/* ============================== context menu ============================== */
+function openMenu(id, x, y){
+  menuFor = id;
+  const s = byId(id);
+  const ctx = $('#ctx');
+  ctx.innerHTML = `
+    <div class="mi" data-act="inspect">inspect in drawer <kbd>i</kbd></div>
+    <div class="mi" data-act="rename">rename&#8230;</div>
+    <div class="mi" data-act="archive">${archived.has(id)?'unarchive':'archive'}</div>
+    <hr>
+    <div class="mi" data-act="copy">copy id</div>
+    <div class="mi danger" data-act="delete">delete&#8230;</div>`;
+  ctx.style.display='block';
+  const mw = ctx.offsetWidth, mh = ctx.offsetHeight;
+  ctx.style.left = Math.min(x, innerWidth-mw-6)+'px';
+  ctx.style.top  = Math.min(y, innerHeight-mh-6)+'px';
+}
+function closeMenu(){ $('#ctx').style.display='none'; menuFor=null; }
+$('#ctx').addEventListener('click', e=>{
+  const mi = e.target.closest('.mi'); if(!mi||!menuFor) return;
+  const act = mi.dataset.act, id = menuFor, s = byId(id);
+  closeMenu();
+  if (act==='inspect') openDetail(id);
+  else if (act==='rename') openRename(id);
+  else if (act==='copy') copyText(id);
+  else if (act==='archive'){
+    if (archived.has(id)){ archived.delete(id); toast('unarchived (mock): '+s.name); }
+    else { archived.add(id); toast('archived (mock): '+s.name); }
+    renderList(); if(drawerTab==='session') renderDrawer();
+  }
+  else if (act==='delete'){
+    $('#delText').textContent = `"${s.name}" (${s.id}) — mockup only, nothing is sent to the daemon.`;
+    $('#deleteOvl').classList.add('show'); $('#delGo').dataset.id = id;
+  }
+});
+document.addEventListener('click', e=>{
+  if (!e.target.closest('#ctx') && !e.target.closest('.row')) closeMenu();
+});
+document.addEventListener('contextmenu', e=>{ if(!e.target.closest('.row')) closeMenu(); });
+
+/* ============================== rename / delete / copy / toast ============================== */
+function openRename(id){
+  $('#renameInput').value = byId(id).name;
+  $('#renameOvl').classList.add('show'); $('#renameGo').dataset.id = id;
+  setTimeout(()=>{ $('#renameInput').focus(); $('#renameInput').select(); },0);
+}
+$('#renameGo').addEventListener('click', ()=>{
+  const id = $('#renameGo').dataset.id, v = $('#renameInput').value.trim();
+  if (v){ byId(id).name = v;                 /* real DOM mutation */
+    renderList(); renderChat(); if(drawerTab==='session') renderDrawer();
+    toast('renamed: '+v);
+  }
+  $('#renameOvl').classList.remove('show');
+});
+$('#renameCancel').addEventListener('click', ()=>$('#renameOvl').classList.remove('show'));
+$('#renameInput').addEventListener('keydown', e=>{
+  if (e.key==='Enter') $('#renameGo').click();
+  if (e.key==='Escape') $('#renameOvl').classList.remove('show');
+});
+$('#delGo').addEventListener('click', e=>{
+  const id = e.target.dataset.id, i = SESSIONS.findIndex(s=>s.id===id);
+  const name = byId(id).name;
+  SESSIONS.splice(i,1);
+  if (activeId===id){ activeId = SESSIONS[Math.max(0,i-1)].id; renderChat(); }
+  renderList(); renderDrawer();
+  $('#deleteOvl').classList.remove('show');
+  toast('deleted (mock): '+name);
+});
+$('#delCancel').addEventListener('click', ()=>$('#deleteOvl').classList.remove('show'));
+
+function copyText(t){
+  try { navigator.clipboard.writeText(t); } catch(_){}
+  toast('copied: '+t);
+}
+let toastT;
+function toast(msg){
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(()=>el.classList.remove('show'), 2200);
+}
+
+/* ============================== inspect ('i' / menu) ============================== */
+function openDetail(id){
+  activeId = id;
+  drawerTab = 'session'; drawerSub = 'overview';
+  renderList(); renderChat(); renderDrawer();
+  toast('inspecting '+byId(id).name+' in drawer');
+}
+
+/* ============================== collapse / expand ============================== */
+$('#collapseCol').addEventListener('click', ()=>{
+  $('#sesscol').classList.add('collapsed'); $('#colStrip').classList.add('show');
+});
+$('#expandCol').addEventListener('click', ()=>{
+  $('#sesscol').classList.remove('collapsed'); $('#colStrip').classList.remove('show');
+});
+$('#collapseDrawer').addEventListener('click', ()=>{
+  $('#drawer').classList.add('collapsed'); $('#drawerStrip').classList.add('show');
+});
+$('#expandDrawer').addEventListener('click', ()=>{
+  $('#drawer').classList.remove('collapsed'); $('#drawerStrip').classList.remove('show');
+});
+
+/* ============================== keyboard ============================== */
+document.addEventListener('keydown', e=>{
+  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (e.key==='Escape'){ closeMenu();
+    $('#renameOvl').classList.remove('show'); $('#deleteOvl').classList.remove('show'); return; }
+  if (typing) return;
+  const visIds = [...document.querySelectorAll('#sesslist .row')].map(r=>r.dataset.id);
+  if (!visIds.length) return;
+  const idx = visIds.indexOf(activeId);
+  if (e.key==='ArrowDown' || e.key==='ArrowUp'){
+    e.preventDefault();
+    const n = Math.min(visIds.length-1, Math.max(0, idx + (e.key==='ArrowDown'?1:-1)));
+    selectSession(visIds[n]);
+    document.querySelector(`.row[data-id="${visIds[n]}"]`)?.scrollIntoView({block:'nearest'});
+  } else if (e.key==='i'){
+    openDetail(activeId);
+  } else if (e.key==='Enter'){
+    openDetail(activeId);
+  }
+});
+
+/* ============================== boot ============================== */
+renderList(); renderChat(); renderDrawer();
+</script>
+</body>
+</html>

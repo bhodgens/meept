@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../widgets/destructive_confirmation_dialog.dart';
+import '../ios/ios_chat_surface.dart';
 import 'chat_message_list.dart';
 import 'chat_input.dart';
 
@@ -66,6 +68,12 @@ class _ChatViewState extends ConsumerState<ChatView> {
         }
       });
     });
+
+    // iOS: compact chat surface with IosComposer. The desktop path below is
+    // unchanged.
+    if (isIosPlatform) {
+      return IosChatSurface(sessionId: widget.sessionId);
+    }
 
     final session = ref.watch(activeSessionProvider);
 

@@ -19,9 +19,7 @@ class _$ForkSessionRequest extends ForkSessionRequest {
       (ForkSessionRequestBuilder()..update(updates))._build();
 
   _$ForkSessionRequest._(
-      {required this.sessionId,
-      required this.fromMessageId,
-      this.name})
+      {required this.sessionId, required this.fromMessageId, this.name})
       : super._();
   @override
   ForkSessionRequest rebuild(
@@ -76,8 +74,7 @@ class ForkSessionRequestBuilder
 
   String? _name;
   String? get name => _$this._name;
-  set name(String? name) =>
-      _$this._name = name;
+  set name(String? name) => _$this._name = name;
 
   ForkSessionRequestBuilder() {
     ForkSessionRequest._defaults(this);

@@ -8,9 +8,9 @@ part of 'list_events_request.dart';
 
 class _$ListEventsRequest extends ListEventsRequest {
   @override
-  final String? timeMin;
+  final String timeMin;
   @override
-  final String? timeMax;
+  final String timeMax;
   @override
   final int? maxResults;
 
@@ -19,9 +19,7 @@ class _$ListEventsRequest extends ListEventsRequest {
       (ListEventsRequestBuilder()..update(updates))._build();
 
   _$ListEventsRequest._(
-      {this.timeMin,
-      this.timeMax,
-      this.maxResults})
+      {required this.timeMin, required this.timeMax, this.maxResults})
       : super._();
   @override
   ListEventsRequest rebuild(void Function(ListEventsRequestBuilder) updates) =>
@@ -66,18 +64,15 @@ class ListEventsRequestBuilder
 
   String? _timeMin;
   String? get timeMin => _$this._timeMin;
-  set timeMin(String? timeMin) =>
-      _$this._timeMin = timeMin;
+  set timeMin(String? timeMin) => _$this._timeMin = timeMin;
 
   String? _timeMax;
   String? get timeMax => _$this._timeMax;
-  set timeMax(String? timeMax) =>
-      _$this._timeMax = timeMax;
+  set timeMax(String? timeMax) => _$this._timeMax = timeMax;
 
   int? _maxResults;
   int? get maxResults => _$this._maxResults;
-  set maxResults(int? maxResults) =>
-      _$this._maxResults = maxResults;
+  set maxResults(int? maxResults) => _$this._maxResults = maxResults;
 
   ListEventsRequestBuilder() {
     ListEventsRequest._defaults(this);
@@ -110,8 +105,10 @@ class ListEventsRequestBuilder
   _$ListEventsRequest _build() {
     final _$result = _$v ??
         _$ListEventsRequest._(
-          timeMin: timeMin,
-          timeMax: timeMax,
+          timeMin: BuiltValueNullFieldError.checkNotNull(
+              timeMin, r'ListEventsRequest', 'timeMin'),
+          timeMax: BuiltValueNullFieldError.checkNotNull(
+              timeMax, r'ListEventsRequest', 'timeMax'),
           maxResults: maxResults,
         );
     replace(_$result);

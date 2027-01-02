@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>meept — 104 COMMAND-DRIVEN</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c; --border:#2a2a32; --hover:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(1100px 500px at 78% -8%, rgba(255,102,0,.05), transparent 60%),
+      radial-gradient(900px 600px at 12% 110%, rgba(0,255,170,.03), transparent 55%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px),
+      var(--bg);
+    color:var(--text); font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+    overflow:hidden; user-select:none;
+  }
+  .app{display:flex;height:100vh}
+
+  /* ---------- RAIL (68px, 6 sections — tasks dropped) ---------- */
+  .rail{width:68px;min-width:68px;background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:2px}
+  .rail .logo{font-family:var(--mono);font-size:10px;color:var(--primary);letter-spacing:1px;margin-bottom:14px}
+  .rail-item{width:60px;padding:8px 0 6px;border-radius:6px;display:flex;flex-direction:column;align-items:center;gap:3px;
+    color:var(--muted);cursor:pointer;position:relative}
+  .rail-item svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6}
+  .rail-item span{font-size:9px;letter-spacing:.3px}
+  .rail-item:hover{background:var(--panel2);color:var(--text)}
+  .rail-item.active{color:var(--primary)}
+  .rail-item.active::before{content:"";position:absolute;left:-4px;top:8px;bottom:8px;width:3px;background:var(--primary);border-radius:2px}
+  .rail-item .dot{position:absolute;top:6px;right:12px;width:6px;height:6px;border-radius:50%;background:var(--err);display:none}
+  .rail-item.has-alert .dot{display:block}
+
+  /* ---------- MAIN ---------- */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0}
+
+  /* switcher strip */
+  .switcher{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border);
+    background:rgba(16,16,20,.7);height:36px;transition:height .18s ease,padding .18s ease;overflow:hidden}
+  .switcher.collapsed{height:16px;padding:2px 10px;background:transparent}
+  .switcher.collapsed .stab-body{display:none}
+  .switcher .lbl{font-size:9px;color:var(--faint);letter-spacing:1px;text-transform:uppercase;margin-right:4px;white-space:nowrap}
+  .stab{display:flex;align-items:center;gap:7px;padding:4px 10px;border:1px solid var(--border);border-radius:6px;
+    background:var(--panel);cursor:pointer;font-size:12px;color:var(--muted);max-width:280px;white-space:nowrap}
+  .stab:hover{border-color:var(--hover);color:var(--text)}
+  .stab.active{border-color:var(--primary);color:var(--text);background:var(--panel2)}
+  .stab .sdot{width:7px;height:7px;border-radius:50%;flex:none}
+  .stab .rev{font-size:9px;color:var(--run);border:1px solid rgba(255,204,0,.4);border-radius:4px;padding:0 4px;flex:none}
+  .stab .nm{overflow:hidden;text-overflow:ellipsis}
+  .stab-body{display:flex;gap:6px;align-items:center}
+  .chev{margin-left:auto;background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);
+    width:22px;height:22px;cursor:pointer;font-size:11px;line-height:1}
+  .chev:hover{border-color:var(--hover);color:var(--text)}
+  .switcher.collapsed .chev{margin-left:auto}
+
+  /* chat header */
+  .chead{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--panel)}
+  .chead .hdot{width:9px;height:9px;border-radius:50%;flex:none}
+  .chead h1{font-size:15px;font-weight:600}
+  .chead .proj{font-family:var(--mono);font-size:10px;color:var(--primary);border:1px solid rgba(255,102,0,.35);
+    border-radius:4px;padding:1px 6px}
+  .chead .meta{font-family:var(--mono);font-size:10px;color:var(--muted)}
+  .badge-review{font-size:10px;color:var(--run);border:1px solid rgba(255,204,0,.45);border-radius:4px;padding:1px 6px}
+  .badge-origin{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 6px}
+  .cbtn{background:var(--panel2);border:1px solid var(--border);border-radius:6px;color:var(--muted);
+    font:11px var(--mono);padding:5px 10px;cursor:pointer}
+  .cbtn:hover{border-color:var(--hover);color:var(--text)}
+  .cbtn kbd{color:var(--faint);font-family:var(--mono)}
+  .chead .spacer{flex:1}
+
+  /* chat body */
+  .chat{flex:1;overflow-y:auto;padding:22px 26px;display:flex;flex-direction:column;gap:14px}
+  .chat.anim{animation:swap .28s ease}
+  @keyframes swap{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .day{align-self:center;font-family:var(--mono);font-size:10px;color:var(--faint);letter-spacing:1px}
+  .bub{max-width:66%;padding:9px 13px;border-radius:8px;border:1px solid var(--border);background:var(--panel);white-space:pre-wrap}
+  .bub.agent{align-self:flex-start;border-bottom-left-radius:2px}
+  .bub.user{align-self:flex-end;background:#1a120a;border-color:rgba(255,102,0,.4);border-bottom-right-radius:2px}
+  .bub .who{font-family:var(--mono);font-size:9px;color:var(--faint);margin-bottom:4px;text-transform:uppercase;letter-spacing:1px}
+  .bub.agent .who{color:var(--pos)}
+  .bub.user .who{color:var(--primary)}
+  .composer{border-top:1px solid var(--border);padding:12px 18px;background:var(--panel);display:flex;gap:10px;align-items:center}
+  .composer .fake{flex:1;border:1px solid var(--border);border-radius:6px;padding:9px 12px;color:var(--faint);font-size:12px;background:var(--bg)}
+  .composer .send{background:var(--primary);border:none;border-radius:6px;color:#000;font-weight:600;padding:9px 16px;cursor:pointer}
+
+  /* ---------- OMNIBAR ---------- */
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:40}
+  .scrim.show{display:block}
+  .omni{position:fixed;top:9vh;left:50%;transform:translateX(-50%) scale(.985);width:640px;max-width:92vw;
+    background:var(--panel2);border:1px solid var(--hover);border-radius:10px;z-index:50;display:none;
+    box-shadow:0 18px 60px rgba(0,0,0,.7);overflow:hidden}
+  .omni.show{display:block;animation:pop .14s ease}
+  @keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.97)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+  .omni .search{display:flex;align-items:center;gap:9px;padding:12px 14px;border-bottom:1px solid var(--border)}
+  .omni .search .glyph{color:var(--primary);font-family:var(--mono);font-size:13px}
+  .omni input{flex:1;background:none;border:none;outline:none;color:var(--text);font:14px system-ui}
+  .omni input::placeholder{color:var(--faint)}
+  .chips{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid var(--border);align-items:center}
+  .chip{font-size:10px;font-family:var(--mono);color:var(--muted);border:1px solid var(--border);border-radius:12px;
+    padding:2px 9px;cursor:pointer;background:var(--panel)}
+  .chip:hover{border-color:var(--hover);color:var(--text)}
+  .chip.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.1)}
+  .chips .hint{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--faint)}
+  .oresults{max-height:330px;overflow-y:auto;padding:5px}
+  .ogroup{font-family:var(--mono);font-size:9px;color:var(--faint);letter-spacing:1px;text-transform:uppercase;padding:7px 10px 3px}
+  .orow{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:12.5px}
+  .orow .sdot{width:7px;height:7px;border-radius:50%;flex:none}
+  .orow .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .orow .mm{font-family:var(--mono);font-size:10px;color:var(--muted);flex:none}
+  .orow .org{font-family:var(--mono);font-size:9px;color:var(--faint);border:1px solid var(--border);border-radius:4px;padding:0 4px;flex:none}
+  .orow .rev{font-size:9px;color:var(--run);border:1px solid rgba(255,204,0,.4);border-radius:4px;padding:0 4px;flex:none}
+  .orow .arch{font-size:9px;color:var(--faint);border:1px solid var(--border);border-radius:4px;padding:0 4px;flex:none}
+  .orow.sel{background:rgba(255,102,0,.12);outline:1px solid rgba(255,102,0,.5)}
+  .orow .keys{font-family:var(--mono);font-size:9px;color:var(--faint);flex:none}
+  .omni .foot{border-top:1px solid var(--border);padding:7px 14px;font-family:var(--mono);font-size:9.5px;color:var(--faint);display:flex;gap:14px}
+  .omni .foot b{color:var(--muted);font-weight:500}
+  .oempty{padding:26px;text-align:center;color:var(--faint);font-size:12px}
+
+  /* ---------- CONTEXT MENU ---------- */
+  .cmenu{position:fixed;z-index:60;background:var(--panel2);border:1px solid var(--hover);border-radius:8px;
+    min-width:172px;padding:4px;display:none;box-shadow:0 12px 40px rgba(0,0,0,.65)}
+  .cmenu.show{display:block;animation:pop2 .1s ease}
+  @keyframes pop2{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+  .cmi{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px;font-size:12px;color:var(--text);cursor:pointer}
+  .cmi:hover{background:rgba(255,102,0,.14)}
+  .cmi .k{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--faint)}
+  .cmi.danger{color:var(--err)}
+  .cmi.danger:hover{background:rgba(255,77,77,.12)}
+  .cmsep{height:1px;background:var(--border);margin:4px 6px}
+
+  /* ---------- DETAIL DIALOG ---------- */
+  .dlg{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:620px;max-width:92vw;max-height:78vh;
+    background:var(--panel2);border:1px solid var(--hover);border-radius:10px;z-index:55;display:none;
+    flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.7);overflow:hidden}
+  .dlg.show{display:flex;animation:pop2 .14s ease}
+  .dlg .dhead{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+  .dlg .dhead h2{font-size:14px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dlg .dhead .sid{font-family:var(--mono);font-size:10px;color:var(--faint)}
+  .dclose{background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);width:22px;height:22px;cursor:pointer}
+  .dclose:hover{border-color:var(--hover);color:var(--text)}
+  .dtabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--border)}
+  .dtab{padding:7px 13px;font-size:12px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+  .dtab:hover{color:var(--text)}
+  .dtab.on{color:var(--primary);border-bottom-color:var(--primary)}
+  .dbody{padding:14px 16px;overflow-y:auto;flex:1}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:5px 12px;font-size:12px;margin-bottom:14px}
+  .kv .k{color:var(--muted)}
+  .kv .v{font-family:var(--mono);font-size:11.5px}
+  .sec-t{font-family:var(--mono);font-size:9.5px;color:var(--faint);letter-spacing:1px;text-transform:uppercase;margin:12px 0 7px}
+  .trow{display:flex;align-items:center;gap:9px;padding:6px 9px;border:1px solid var(--border);border-radius:6px;margin-bottom:5px;font-size:12px}
+  .trow .tname{flex:1}
+  .stchip{font-family:var(--mono);font-size:9px;border-radius:4px;padding:1px 6px;flex:none}
+  .st-queued{color:var(--muted);border:1px solid var(--border)}
+  .st-running{color:var(--run);border:1px solid rgba(255,204,0,.45)}
+  .st-done{color:var(--pos);border:1px solid rgba(0,255,170,.4)}
+  .st-failed{color:var(--err);border:1px solid rgba(255,77,77,.45)}
+  .prow{padding:7px 10px;border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:6px;margin-bottom:6px;font-size:12px}
+  .prow .pn{font-weight:600}
+  .prow .pm{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:2px}
+  .trace{font-family:var(--mono);font-size:10.5px;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+  .trl{display:flex;gap:12px;padding:6px 10px;border-bottom:1px solid var(--border)}
+  .trl:last-child{border-bottom:none}
+  .trl .rt{color:var(--primary);width:120px;flex:none}
+  .trl .md{color:var(--text);flex:1}
+  .trl .lat{color:var(--muted);flex:none}
+
+  /* rename / confirm mini-modal */
+  .mini{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:340px;background:var(--panel2);
+    border:1px solid var(--hover);border-radius:10px;z-index:70;display:none;padding:16px}
+  .mini.show{display:block;animation:pop2 .12s ease}
+  .mini h3{font-size:13px;margin-bottom:10px}
+  .mini input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);
+    padding:8px 10px;font:13px system-ui;outline:none;margin-bottom:14px}
+  .mini input:focus{border-color:var(--primary)}
+  .mini .row{display:flex;gap:8px;justify-content:flex-end}
+  .mbtn{border:1px solid var(--border);background:var(--panel);border-radius:6px;color:var(--text);padding:6px 14px;cursor:pointer;font-size:12px}
+  .mbtn:hover{border-color:var(--hover)}
+  .mbtn.danger{background:var(--err);border-color:var(--err);color:#000;font-weight:600}
+  .mini .mtext{font-size:12px;color:var(--muted);margin-bottom:14px}
+
+  /* toasts */
+  .toasts{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:7px}
+  .toast{background:var(--panel2);border:1px solid var(--hover);border-left:3px solid var(--primary);border-radius:6px;
+    padding:8px 13px;font-size:12px;animation:tin .18s ease;max-width:320px}
+  .toast.pos{border-left-color:var(--pos)} .toast.err{border-left-color:var(--err)}
+  @keyframes tin{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+
+  ::-webkit-scrollbar{width:9px} ::-webkit-scrollbar-thumb{background:#22222a;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" id="rail"></nav>
+  <div class="main">
+    <div class="switcher" id="switcher"></div>
+    <header class="chead" id="chead"></header>
+    <div class="chat" id="chat"></div>
+    <div class="composer">
+      <div class="fake">Message this session… <span style="font-family:var(--mono);font-size:10px">(&#8984;K omnibar · / sessions · [ collapse switcher])</span></div>
+      <button class="send">Send</button>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="omni" id="omni">
+  <div class="search"><span class="glyph">&gt;_</span>
+    <input id="obInput" placeholder="Type to filter sessions — try 'review', 'error', 'agent', 'meept'…" spellcheck="false" autocomplete="off">
+    <span style="font-family:var(--mono);font-size:9px;color:var(--faint)">esc</span>
+  </div>
+  <div class="chips">
+    <span class="chip" id="chipRev">needs review</span>
+    <span class="chip" id="chipOrg">origin: all</span>
+    <span class="hint" id="obCount"></span>
+  </div>
+  <div class="oresults" id="oresults"></div>
+  <div class="foot"><span><b>&uarr;&darr;</b> navigate</span><span><b>&crarr;</b> open</span><span><b>i</b> inspect</span><span><b>.</b> menu</span><span><b>right-click</b> menu</span></div>
+</div>
+
+<div class="cmenu" id="cmenu"></div>
+
+<div class="dlg" id="dlg">
+  <div class="dhead"><span class="hdot" id="dDot"></span><h2 id="dTitle"></h2><span class="sid" id="dSid"></span>
+    <button class="dclose" id="dClose">&times;</button></div>
+  <div class="dtabs" id="dTabs"></div>
+  <div class="dbody" id="dBody"></div>
+</div>
+
+<div class="mini" id="mini"></div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+"use strict";
+/* ---------------- fake data (per BRIEF: 12 sessions, 3 projects + 2 ungrouped) ---------------- */
+const SESSIONS=[
+ {id:"ses_9f2a41",name:"classifier iteration campaign",project:"meept",state:"running",msgs:42,last:"2m",origin:"agent",review:false,created:"2026-12-19",model:"glm-5.3-flash",cost:"$4.12",recent:true,
+  messages:[
+   ["user","E2E pass still regresses on the ambiguous-intent bucket. Re-run sweep 7 with the new label set."],
+   ["agent","Sweep 7 dispatched — 240 cases, classifier alias `intent-v4` pinned. I'll compare against the golden manifest when it lands."],
+   ["agent","Bucket accuracy moved 71% → 83%. The remaining 12 failures all look like the same router mis-dispatch; opening a follow-up task."],
+   ["user","Good. Keep the gate red until that router case is fixed."]],
+  tasks:[["Triage sweep-7 failure cluster","running"],["Extend ambiguous-intent label set","done"],["Re-run E2E with intent-v4","done"],["File router mis-dispatch task","queued"]],
+  plans:[["classifier-sweep-7","3/4 steps complete · owner: agent"],["intent-eval-gate","blocked on router fix"]],
+  trace:[["/tools/classifier.sweep","glm-5.3-flash","1820ms"],["/bus/task.enqueue","internal","14ms"],["/tools/e2e.run","glm-5.3-flash","9410ms"],["/bus/notify.gui","internal","6ms"]]},
+ {id:"ses_c40b17",name:"meept-bench gate ops",project:"meept",state:"ok",msgs:118,last:"18m",origin:"human",review:true,created:"2026-12-02",model:"glm-5.3-flash",cost:"$11.40",recent:true,
+  messages:[
+   ["user","The bench gate blocked my push again — outcome-level scores dipped below threshold on loopres."],
+   ["agent","Two cells regressed: kvq-2tier-loops and kvq-loopres-packed. Both trace to yesterday's packed-KV layout change. Review pending: proposed revert + rebase plan needs your sign-off."],
+   ["user","Flag it for review, I'll look after the standup."]],
+  tasks:[["Review packed-KV revert plan","queued"],["Re-bench kvq-loopres-packed","running"],["Update gate threshold doc","done"]],
+  plans:[["bench-gate-green","2/3 steps complete · owner: human"]],
+  trace:[["/tools/bench.run","glm-5.3-flash","22100ms"],["/tools/git.diff","internal","38ms"],["/bus/review.request","internal","9ms"]]},
+ {id:"ses_7d19ee",name:"async turn architecture",project:"meept",state:"error",msgs:7,last:"1h",origin:"agent",review:false,created:"2026-12-22",model:"glm-5.3-flash",cost:"$0.87",recent:true,
+  messages:[
+   ["user","Draft the async turn migration note — turn lifecycle off the request thread."],
+   ["agent","Drafting. I hit an error reading `turn_scheduler.go` — the file moved in the last merge. Retrying discovery…"],
+   ["agent","ERROR: discovery pass failed twice (ENODATA on repo index). Pausing this session until the index rebuilds."]],
+  tasks:[["Map turn lifecycle call graph","failed"],["Draft async migration note","queued"]],
+  plans:[["async-turn-migration","0/4 steps complete · owner: agent"]],
+  trace:[["/repo.index.query","internal","ERR ENODATA"],["/repo.index.query","internal","ERR ENODATA"],["/bus/session.pause","internal","4ms"]]},
+ {id:"ses_2ab90c",name:"voice omni leg provisioning",project:"meept",state:"ok",msgs:23,last:"3h",origin:"voice",review:false,created:"2026-12-14",model:"glm-5.3-flash",cost:"$2.05",recent:false,
+  messages:[
+   ["user","New omni leg for the front door — provision and wire the tool brain."],
+   ["agent","Leg provisioned, codec opus/24k, tool brain attached. Latency p50 sits at 780ms end-to-end."],
+   ["user","Can we shave the TTS hop?"] ],
+  tasks:[["Provision omni leg","done"],["Attach tool brain","done"],["Tune TTS hop latency","queued"]],
+  plans:[["omni-leg-bringup","2/3 steps complete · owner: agent"]],
+  trace:[["/voice/leg.provision","internal","410ms"],["/voice/brain.attach","glm-5.3-flash","298ms"],["/voice/latency.probe","internal","120ms"]]},
+ {id:"ses_e8f352",name:"NVDA earnings event study",project:"strategist-usa",state:"running",msgs:64,last:"5m",origin:"human",review:false,created:"2026-12-18",model:"glm-5.3-flash",cost:"$6.71",recent:false,
+  messages:[
+   ["user","Build the event-study window around the Jan earnings date, CAR over [-5,+5]."],
+   ["agent","Pulling daily bars and the earnings calendar. Estimating abnormal returns vs the market model; will bootstrap the CAR significance."],
+   ["agent","Preliminary CAR +1.9%, t=2.1. Robustness pass running against the Fama-French factors now."]],
+  tasks:[["Fetch earnings calendar","done"],["Estimate market-model abnormal returns","done"],["Bootstrap CAR significance","running"],["Write up robustness checks","queued"]],
+  plans:[["event-study-jan","3/4 steps complete · owner: agent"]],
+  trace:[["/data/bars.daily","internal","640ms"],["/stats/eventstudy.car","glm-5.3-flash","3120ms"],["/stats/bootstrap","glm-5.3-flash","running…"]]},
+ {id:"ses_b52d6a",name:"regulatory compliance memo",project:"strategist-usa",state:"ok",msgs:31,last:"2d",origin:"agent",review:true,created:"2026-12-08",model:"glm-5.3-flash",cost:"$3.18",recent:false,
+  messages:[
+   ["agent","Draft memo covers SEC marketing rule and state IA registration deltas. Cited sources attached."],
+   ["user","Add the new Form ADV part-3 amendments, then route to me for review."],
+   ["agent","Amendments folded in. Session flagged needs-review: two citations await your confirmation."]],
+  tasks:[["Draft memo skeleton","done"],["Fold in Form ADV amendments","done"],["Confirm two pending citations","queued"]],
+  plans:[["compliance-memo","2/3 steps complete · owner: agent"]],
+  trace:[["/research.fetch","internal","810ms"],["/doc.draft","glm-5.3-flash","4400ms"],["/bus/review.request","internal","7ms"]]},
+ {id:"ses_1cc7f0",name:"fundraising docs revision",project:"strategist-usa",state:"ok",msgs:12,last:"4h",origin:"human",review:false,created:"2026-12-20",model:"glm-5.3-flash",cost:"$1.44",recent:false,
+  messages:[
+   ["user","Tighten the prospectus executive summary to one page, keep the fund structure section intact."],
+   ["agent","Trimmed to one page — cut the duplicated fee-table footnote and merged the track-record paragraphs. Diff attached."]],
+  tasks:[["Trim exec summary","done"],["Merge track-record paragraphs","done"]],
+  plans:[["prospectus-v3","2/2 steps complete · owner: human"]],
+  trace:[["/doc.read","internal","22ms"],["/doc.rewrite","glm-5.3-flash","2870ms"]]},
+ {id:"ses_44e0d3",name:"hayen long-context eval sweep",project:"longmemeval",state:"running",msgs:205,last:"45s",origin:"agent",review:false,created:"2026-12-05",model:"glm-5.3-flash",cost:"$18.92",recent:false,
+  messages:[
+   ["agent","Sweep 12/16 complete. Hayen passes 1M-token recall at 91%; degradation starts past 1.8M."],
+   ["agent","Context-compact variant is holding +3.4pp over baseline at 2M tokens. Continuing."],
+   ["user","Log the compact-variant deltas to the tracker as you go."]],
+  tasks:[["Run 16-cell long-context sweep","running"],["Log compact-variant deltas","done"],["Summarize recall curve","queued"],["Archive raw dumps","queued"],["Alert on pass-rate cliff","done"]],
+  plans:[["hayen-sweep-16","12/16 cells · owner: agent"]],
+  trace:[["/eval/hayen.run","glm-5.3-flash","184000ms"],["/metrics/log","internal","11ms"],["/bus/progress.ws","internal","3ms"]]},
+ {id:"ses_90aa12",name:"kvq loopres gate cells",project:"longmemeval",state:"ok",msgs:87,last:"6h",origin:"agent",review:false,created:"2026-11-30",model:"glm-5.3-flash",cost:"$9.63",recent:false,
+  messages:[
+   ["agent","Gate cells for loopres packed-KV are green: honesty and gate-protocol baselines all within tolerance."],
+   ["user","Freeze those numbers into the campaign README."],
+   ["agent","Frozen. Table + protocol hashes committed to the campaign notes."]],
+  tasks:[["Run loopres gate cells","done"],["Freeze baselines into README","done"],["Protocol hash audit","done"]],
+  plans:[["kvq-gate-cells","3/3 steps complete · owner: agent"]],
+  trace:[["/eval/kvq.gate","glm-5.3-flash","52300ms"],["/doc.write","internal","40ms"],["/git.commit","internal","210ms"]]},
+ {id:"ses_5fd881",name:"kvq two-tier cache ablation",project:"longmemeval",state:"error",msgs:54,last:"9h",origin:"agent",review:true,created:"2026-12-11",model:"glm-5.3-flash",cost:"$7.20",recent:false,
+  messages:[
+   ["agent","Ablation A/B diverged — tier-2 eviction is dropping the wrong KV segments under load. 3 runs failed OOM."],
+   ["user","That smells like the packed-layout index. Review the eviction patch before re-running."],
+   ["agent","Patch review queued; session marked needs-review. Pausing further runs until you sign off."]],
+  tasks:[["Ablation run A (baseline)","done"],["Ablation run B (two-tier)","failed"],["Review tier-2 eviction patch","queued"]],
+  plans:[["two-tier-ablation","1/3 steps complete · owner: agent"]],
+  trace:[["/eval/kvq.ablation","glm-5.3-flash","ERR OOM"],["/eval/kvq.ablation","glm-5.3-flash","ERR OOM"],["/bus/review.request","internal","8ms"]]},
+ {id:"ses_3b7c55",name:"printer SDCP debugging",project:null,state:"ok",msgs:9,last:"26h",origin:"voice",review:false,created:"2026-12-21",model:"glm-5.3-flash",cost:"$0.31",recent:false,
+  messages:[
+   ["user","The Centauri keeps failing the first layer — check the SDCP logs."],
+   ["agent","Log shows a bed-temp overshoot of 8°C before the abort. Suggest re-running the bed PID tune."]],
+  tasks:[["Pull SDCP logs","done"],["Re-run bed PID tune","queued"]],
+  plans:[["printer-bed-fix","1/2 steps complete · owner: voice"]],
+  trace:[["/device/sdcp.logs","internal","330ms"],["/diag.pid.suggest","glm-5.3-flash","640ms"]]},
+ {id:"ses_08d4e9",name:"week plan + grocery run",project:null,state:"ok",msgs:4,last:"3d",origin:"human",review:false,created:"2026-12-22",model:"glm-5.3-flash",cost:"$0.05",recent:false,
+  messages:[
+   ["user,",""],
+   ["user","Plan dinners for the week and build the grocery list off it."],
+   ["agent","Five dinners planned; list grouped by aisle, 23 items."]],
+  tasks:[["Plan week dinners","done"],["Build grocery list","done"]],
+  plans:[],
+  trace:[["/plan.week","glm-5.3-flash","890ms"]]},
+];
+/* fix an intentionally-safe data row */
+SESSIONS[11].messages=[["user","Plan dinners for the week and build the grocery list off it."],["agent","Five dinners planned; list grouped by aisle, 23 items."]];
+
+const ORIG_CYCLE=[null,"human","agent","voice"];
+const state={active:"ses_9f2a41",recent:["ses_9f2a41","ses_c40b17","ses_7d19ee"],switcherCollapsed:false,
+  ob:{open:false,q:"",hi:0,revOnly:false,org:null},
+  dlg:{open:false,sid:null,tab:"overview"},menu:null,mini:null};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dotCol=s=>s==="ok"?"var(--pos)":s==="running"?"var(--run)":"var(--err)";
+const S=id=>SESSIONS.find(x=>x.id===id);
+const projName=s=>s.project||"ungrouped";
+
+/* ---------------- RAIL (6 sections; tasks folded into session detail) ---------------- */
+const ICONS={
+ sessions:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+ plans:'<svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4z"/><path d="M4 14l8 4 8-4"/></svg>',
+ agents:'<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+ overwatch:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l5-3"/></svg>',
+ queue:'<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+ automations:'<svg viewBox="0 0 24 24"><path d="M13 2L5 13h5l-1 9 8-11h-5z"/></svg>'};
+const RAIL=[["sessions","Sessions",true],["plans","Plans",false],["agents","Agents",false],
+  ["overwatch","Overwatch",false],["queue","Queue",false],["automations","Automations",false]];
+function renderRail(){
+  $("rail").innerHTML='<div class="logo">MPT</div>'+RAIL.map(([k,l,act],i)=>
+    `<div class="rail-item ${act?"active":""} ${k==="queue"?"has-alert":""}" data-k="${k}" data-i="${i}">${ICONS[k]}<span>${l}</span><span class="dot"></span></div>`).join("");
+  $("rail").querySelectorAll(".rail-item").forEach(el=>el.onclick=()=>{
+    const k=el.dataset.k;
+    if(k!=="sessions") toast(`"${k}" section is out of scope for this mockup`,"pos");
+  });
+}
+
+/* ---------------- SWITCHER (recent 3, collapsible) ---------------- */
+function renderSwitcher(){
+  const el=$("switcher");
+  el.classList.toggle("collapsed",state.switcherCollapsed);
+  const tabs=state.recent.map(id=>S(id)).filter(Boolean).slice(0,3);
+  el.innerHTML=`<span class="lbl">recent</span><span class="stab-body">`+
+    tabs.map(s=>`<div class="stab ${s.id===state.active?"active":""}" data-id="${s.id}" title="${esc(s.name)}">
+      <span class="sdot" style="background:${dotCol(s.state)}"></span>
+      <span class="nm">${esc(s.name)}</span>
+      ${s.review?'<span class="rev">review</span>':""}</div>`).join("")+
+    `</span><button class="chev" id="chev" title="collapse/expand switcher ([)">${state.switcherCollapsed?"&rsaquo;":"&lsaquo;"}</button>`;
+  el.querySelectorAll(".stab").forEach(t=>t.onclick=()=>switchSession(t.dataset.id));
+  $("chev").onclick=e=>{e.stopPropagation();state.switcherCollapsed=!state.switcherCollapsed;renderSwitcher();
+    toast(state.switcherCollapsed?"Switcher collapsed":"Switcher expanded","pos");};
+}
+
+/* ---------------- CHAT ---------------- */
+function renderChat(anim){
+  const s=S(state.active);
+  $("chead").innerHTML=`<span class="hdot" style="background:${dotCol(s.state)}" title="${s.state}"></span>
+    <h1>${esc(s.name)}</h1><span class="proj">${esc(projName(s))}</span>
+    <span class="meta">${s.msgs} msgs · ${esc(s.last)} · ${esc(s.id)}</span>
+    ${s.review?'<span class="badge-review">needs review</span>':""}
+    <span class="badge-origin">origin: ${esc(s.origin||"human")}</span>
+    <span class="spacer"></span>
+    <button class="cbtn" onclick="openOmni()">omnibar <kbd>&#8984;K</kbd></button>
+    <button class="cbtn" onclick="openDialog('${s.id}','overview')">inspect <kbd>i</kbd></button>`;
+  const days=["today","yesterday"];
+  $("chat").innerHTML=`<div class="day">— ${days[0]} —</div>`+s.messages.map((m,i)=>
+    `<div class="bub ${m[0]==="user"?"user":"agent"}"><div class="who">${m[0]==="user"?"you":(s.origin==="voice"?"voice agent":"agent")}</div>${esc(m[1])}</div>`).join("")+
+    (s.review?`<div class="day" style="color:var(--run)">changes pending review — open the omnibar (⌘K), right-click the session, or press i</div>`:"");
+  if(anim){const c=$("chat");c.classList.remove("anim");void c.offsetWidth;c.classList.add("anim");}
+}
+function switchSession(id){
+  if(!S(id))return;
+  state.active=id;
+  state.recent=[id,...state.recent.filter(x=>x!==id)].slice(0,3);
+  renderSwitcher();renderChat(true);
+}
+
+/* ---------------- OMNIBAR ---------------- */
+function obFiltered(){
+  const q=state.ob.q.trim().toLowerCase();
+  let list=SESSIONS.filter(s=>{
+    if(state.ob.revOnly&&!s.review)return false;
+    if(state.ob.org&&(s.origin||"human")!==state.ob.org)return false;
+    if(!q)return true;
+    // token filters: review / error / running / ok / origin:<x> / project names
+    const toks=q.split(/\s+/);
+    let text=s.name+" "+projName(s)+" "+s.state+" "+(s.origin||"human")+" "+(s.review?"review needs-review":"");
+    for(const t of toks){
+      if(t==="review"){if(!s.review)return false;continue;}
+      if(t==="error"||t==="running"||t==="ok"){if(s.state!==t)return false;continue;}
+      if(t.startsWith("origin:")){if((s.origin||"human")!==t.slice(7))return false;continue;}
+      if(!text.includes(t))return false;
+    }
+    return true;
+  });
+  // archived sink to bottom
+  list.sort((a,b)=>(a.archived?1:0)-(b.archived?1:0));
+  return list;
+}
+function renderObResults(){
+  const list=obFiltered();
+  if(state.ob.hi>=list.length)state.ob.hi=Math.max(0,list.length-1);
+  const box=$("oresults");
+  if(!list.length){box.innerHTML=`<div class="oempty">no sessions match “${esc(state.ob.q)}”</div>`;
+    $("obCount").textContent="0 sessions";return;}
+  const groups=new Map();
+  list.forEach(s=>{const g=projName(s);if(!groups.has(g))groups.set(g,[]);groups.get(g).push(s);});
+  let idx=0,html="";
+  for(const[g,items]of groups){
+    html+=`<div class="ogroup">${esc(g)} · ${items.length}</div>`;
+    for(const s of items){
+      html+=`<div class="orow ${idx===state.ob.hi?"sel":""}" data-id="${s.id}" data-i="${idx}">
+        <span class="sdot" style="background:${dotCol(s.state)}"></span>
+        <span class="nm">${esc(s.name)}</span>
+        ${s.review?'<span class="rev">review</span>':""}
+        ${s.archived?'<span class="arch">archived</span>':""}
+        <span class="org">${esc(s.origin||"human")}</span>
+        <span class="mm">${s.msgs}m · ${esc(s.last)}</span>
+        <span class="keys">${idx===state.ob.hi?"i · . · ⏎":""}</span></div>`;
+      idx++;
+    }
+  }
+  box.innerHTML=html;
+  $("obCount").textContent=`${list.length} session${list.length===1?"":"s"}`;
+  box.querySelectorAll(".orow").forEach(r=>{
+    r.onclick=()=>{closeOmni();switchSession(r.dataset.id);};
+    r.onmouseenter=()=>{state.ob.hi=+r.dataset.i;
+      box.querySelectorAll(".orow").forEach(x=>x.classList.toggle("sel",+x.dataset.i===state.ob.hi));};
+    r.oncontextmenu=e=>{e.preventDefault();state.ob.hi=+r.dataset.i;renderObResults();openMenu(r.dataset.id,e.clientX,e.clientY);};
+  });
+  const sel=box.querySelector(".orow.sel");
+  if(sel&&sel.scrollIntoView)sel.scrollIntoView({block:"nearest"});
+}
+function openOmni(){
+  state.ob.open=true;state.ob.q="";state.ob.hi=0;
+  $("obInput").value="";
+  $("chipRev").classList.toggle("on",state.ob.revOnly);
+  $("chipOrg").classList.toggle("on",!!state.ob.org);
+  $("chipOrg").textContent="origin: "+(state.ob.org||"all");
+  $("omni").classList.add("show");$("scrim").classList.add("show");
+  renderObResults();
+  setTimeout(()=>$("obInput").focus(),30);
+}
+function closeOmni(){
+  state.ob.open=false;$("omni").classList.remove("show");
+  if(document.activeElement&&document.activeElement!==document.body)document.activeElement.blur();
+  if(!state.dlg.open&&!state.mini)$("scrim").classList.remove("show");
+}
+$("obInput").addEventListener("input",e=>{state.ob.q=e.target.value;state.ob.hi=0;renderObResults();});
+$("obInput").addEventListener("keydown",e=>{
+  const list=obFiltered();
+  if(e.key==="ArrowDown"){e.preventDefault();state.ob.hi=Math.min(list.length-1,state.ob.hi+1);renderObResults();}
+  else if(e.key==="ArrowUp"){e.preventDefault();state.ob.hi=Math.max(0,state.ob.hi-1);renderObResults();}
+  else if(e.key==="Enter"){e.preventDefault();const s=list[state.ob.hi];if(s){closeOmni();switchSession(s.id);}}
+  else if(e.key==="Escape"){e.preventDefault();closeOmni();}
+  else if((e.key==="i"||e.key==="I")&&!state.ob.q){e.preventDefault();const s=list[state.ob.hi];if(s)openDialog(s.id,"overview");}
+  else if(e.key==="."){e.preventDefault();const s=list[state.ob.hi];if(s)openMenu(s.id,innerWidth/2-90,140);}
+});
+$("chipRev").onclick=()=>{state.ob.revOnly=!state.ob.revOnly;state.ob.hi=0;
+  $("chipRev").classList.toggle("on",state.ob.revOnly);renderObResults();};
+$("chipOrg").onclick=()=>{state.ob.org=ORIG_CYCLE[(ORIG_CYCLE.indexOf(state.ob.org)+1)%ORIG_CYCLE.length];
+  state.ob.hi=0;$("chipOrg").classList.toggle("on",!!state.ob.org);
+  $("chipOrg").textContent="origin: "+(state.ob.org||"all");renderObResults();};
+$("scrim").onclick=()=>{if(state.mini)return;closeMenu();closeDialog();closeOmni();};
+
+/* ---------------- CONTEXT MENU ---------------- */
+function openMenu(id,x,y){
+  closeMenu();
+  const s=S(id);
+  const items=[
+    ["Open session","⏎",()=>{closeMenu();switchSession(id);}],
+    ["Inspect detail","i",()=>{closeMenu();openDialog(id,"overview");}],
+    ["Rename","r",()=>{closeMenu();doRename(id);}],
+    [s.archived?"Unarchive":"Archive","a",()=>{closeMenu();s.archived=!s.archived;
+      toast(s.archived?`Archived “${s.name}”`:`Unarchived “${s.name}”`,s.archived?"":"pos");renderObResults();}],
+    ["Copy id","",()=>{closeMenu();
+      (navigator.clipboard?navigator.clipboard.writeText(s.id):Promise.reject()).then(()=>toast(`Copied ${s.id}`,"pos")).catch(()=>toast(`Copied ${s.id}`,"pos"));}],
+    ["—"],
+    ["Delete session","⌫",()=>{closeMenu();doDelete(id);},"danger"]];
+  const m=$("cmenu");
+  m.innerHTML=items.map((it,i)=>it[0]==="—"?'<div class="cmsep"></div>':
+    `<div class="cmi ${it[3]||""}" data-i="${i}"><span>${esc(it[0])}</span><span class="k">${it[1]}</span></div>`).join("");
+  m.classList.add("show");
+  const r=m.getBoundingClientRect();
+  m.style.left=Math.min(x,innerWidth-r.width-8)+"px";
+  m.style.top=Math.min(y,innerHeight-r.height-8)+"px";
+  state.menu=id;
+  m.querySelectorAll(".cmi").forEach(el=>el.onclick=()=>items[+el.dataset.i][2]());
+}
+function closeMenu(){state.menu=null;$("cmenu").classList.remove("show");}
+document.addEventListener("click",e=>{
+  if(state.menu&&!e.target.closest(".cmenu"))closeMenu();
+});
+
+/* rename — actually renames everywhere in the DOM */
+function doRename(id){
+  const s=S(id);
+  const m=$("mini");
+  m.innerHTML=`<h3>Rename session</h3><input id="rnInput" value="${esc(s.name)}" spellcheck="false">
+    <div class="row"><button class="mbtn" id="rnCancel">Cancel</button><button class="mbtn" id="rnOk" style="background:var(--primary);border-color:var(--primary);color:#000;font-weight:600">Rename</button></div>`;
+  m.classList.add("show");state.mini="rename";$("scrim").classList.add("show");
+  const inp=$("rnInput");inp.focus();inp.select();
+  const commit=()=>{const v=inp.value.trim();m.classList.remove("show");state.mini=null;
+    if(!state.dlg.open)$("scrim").classList.remove("show");
+    if(v&&v!==s.name){s.name=v;renderSwitcher();renderChat(false);renderObResults();
+      toast(`Renamed to “${v}” — header, switcher tab & list updated`,"pos");}};
+  $("rnOk").onclick=commit;
+  $("rnCancel").onclick=()=>{m.classList.remove("show");state.mini=null;if(!state.dlg.open)$("scrim").classList.remove("show");};
+  inp.onkeydown=e=>{if(e.key==="Enter")commit();if(e.key==="Escape")$("rnCancel").onclick();};
+}
+function doDelete(id){
+  const s=S(id);
+  const m=$("mini");
+  m.innerHTML=`<h3 style="color:var(--err)">Delete session?</h3>
+    <div class="mtext">“${esc(s.name)}” <span style="font-family:var(--mono);font-size:10px">(${esc(s.id)}, ${s.msgs} msgs)</span> will be removed from this mockup's session list.</div>
+    <div class="row"><button class="mbtn" id="dlCancel">Cancel</button><button class="mbtn danger" id="dlOk">Delete</button></div>`;
+  m.classList.add("show");state.mini="delete";$("scrim").classList.add("show");
+  $("dlCancel").onclick=()=>{m.classList.remove("show");state.mini=null;if(!state.dlg.open)$("scrim").classList.remove("show");};
+  $("dlOk").onclick=()=>{
+    m.classList.remove("show");state.mini=null;if(!state.dlg.open)$("scrim").classList.remove("show");
+    const i=SESSIONS.findIndex(x=>x.id===id);
+    if(i>=0)SESSIONS.splice(i,1);
+    state.recent=state.recent.filter(x=>x!==id);
+    toast(`Deleted “${s.name}”`,"err");
+    if(state.active===id)switchSession(state.recent[0]||SESSIONS[0].id);
+    else{renderSwitcher();renderChat(false);}
+    renderObResults();renderRail();
+  };
+}
+
+/* ---------------- DETAIL DIALOG (overview | tasks | plans | trace) ---------------- */
+const DTABS=[["overview","Overview"],["tasks","Tasks"],["plans","Plans"],["trace","Trace"]];
+function openDialog(id,tab){
+  state.dlg={open:true,sid:id,tab:tab||"overview"};
+  $("scrim").classList.add("show");$("dlg").classList.add("show");
+  renderDialog();
+}
+function closeDialog(){
+  state.dlg.open=false;$("dlg").classList.remove("show");
+  if(!state.mini)$("scrim").classList.remove("show");
+}
+function renderDialog(){
+  const s=S(state.dlg.sid);if(!s){closeDialog();return;}
+  $("dDot").style.background=dotCol(s.state);
+  $("dTitle").textContent=s.name;
+  $("dSid").textContent=s.id;
+  $("dTabs").innerHTML=DTABS.map(([k,l])=>`<div class="dtab ${state.dlg.tab===k?"on":""}" data-k="${k}">${l}</div>`).join("");
+  $("dTabs").querySelectorAll(".dtab").forEach(t=>t.onclick=()=>{state.dlg.tab=t.dataset.k;renderDialog();});
+  const b=$("dBody");
+  if(state.dlg.tab==="overview"){
+    b.innerHTML=`<div class="kv">
+      <span class="k">Id</span><span class="v">${esc(s.id)}</span>
+      <span class="k">Project</span><span class="v">${esc(projName(s))}</span>
+      <span class="k">Created</span><span class="v">${esc(s.created)}</span>
+      <span class="k">Run state</span><span class="v" style="color:${dotCol(s.state)}">${esc(s.state)}</span>
+      <span class="k">Origin</span><span class="v">${esc(s.origin||"human")}</span>
+      <span class="k">Model</span><span class="v">${esc(s.model)}</span>
+      <span class="k">Token cost</span><span class="v">${esc(s.cost)}</span>
+      <span class="k">Messages</span><span class="v">${s.msgs} · last active ${esc(s.last)} ago</span>
+      <span class="k">Needs review</span><span class="v" style="color:${s.review?"var(--run)":"var(--muted)"}">${s.review?"yes — pending changes/claims":"no"}</span>
+    </div><div class="sec-t">notes</div><div style="font-size:12px;color:var(--muted)">Tasks live per-session (ruling 3): they appear only here and in the Tasks tab — there is no cross-session tasks pane in variant 104.</div>`;
+  }else if(state.dlg.tab==="tasks"){
+    b.innerHTML=`<div class="sec-t" style="margin-top:0">tasks · ${s.tasks.length} · scoped to this session</div>`+
+      s.tasks.map(([n,st])=>`<div class="trow"><span class="tname">${esc(n)}</span><span class="stchip st-${st}">${st}</span></div>`).join("");
+  }else if(state.dlg.tab==="plans"){
+    b.innerHTML=s.plans.length?`<div class="sec-t" style="margin-top:0">plans · ${s.plans.length}</div>`+
+      s.plans.map(([n,m])=>`<div class="prow"><div class="pn">${esc(n)}</div><div class="pm">${esc(m)}</div></div>`).join("")
+      :`<div class="oempty">no plans sourced from this session</div>`;
+  }else{
+    b.innerHTML=`<div class="sec-t" style="margin-top:0">dispatch trace · last ${s.trace.length} hops</div>
+      <div class="trace">${s.trace.map(t=>`<div class="trl"><span class="rt">${esc(t[0])}</span><span class="md" style="${t[1].startsWith("ERR")||t[2].startsWith("ERR")?"color:var(--err)":""}">${esc(t[1])}</span><span class="lat">${esc(t[2])}</span></div>`).join("")}</div>`;
+  }
+}
+$("dClose").onclick=closeDialog;
+
+/* ---------------- toasts ---------------- */
+function toast(msg,kind){
+  const t=document.createElement("div");
+  t.className="toast "+(kind||"");t.textContent=msg;
+  $("toasts").appendChild(t);
+  setTimeout(()=>{t.style.opacity="0";t.style.transition="opacity .25s";setTimeout(()=>t.remove(),260);},2600);
+}
+
+/* ---------------- global keys ---------------- */
+document.addEventListener("keydown",e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();state.ob.open?closeOmni():openOmni();return;}
+  if(state.mini)return;
+  if(e.key==="Escape"){if(state.menu)closeMenu();else if(state.dlg.open)closeDialog();else if(state.ob.open)closeOmni();return;}
+  const inInput=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if(inInput)return;
+  if(state.ob.open)return; // omnibar input handles its own keys (via input listener)
+  if(e.key==="/"){e.preventDefault();openOmni();}
+  else if(e.key==="["){state.switcherCollapsed=!state.switcherCollapsed;renderSwitcher();}
+  else if(e.key==="i"&&!state.ob.open){openDialog(state.active,"overview");}
+});
+
+/* ---------------- boot ---------------- */
+renderRail();renderSwitcher();renderChat(false);
+</script>
+</body>
+</html>

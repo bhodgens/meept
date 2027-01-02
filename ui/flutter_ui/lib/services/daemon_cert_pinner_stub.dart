@@ -1,6 +1,8 @@
 // Web stub for DaemonCertPinner
 // All methods are no-ops since web browsers handle TLS certificates automatically.
 
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show debugPrint;
 
 /// Web stub - certificate pinning is handled by the browser.
@@ -22,4 +24,20 @@ class DaemonCertPinner {
     }
     return true;
   }
+
+  // Paired (remote) fingerprint API parity (C3). Web cannot observe or pin
+  // TLS certificates: the browser owns trust, nothing is persisted, and
+  // verification fails closed.
+  static Future<void> setPairedFingerprint(
+    String host,
+    String sha256Hex,
+  ) async {}
+
+  static Future<String?> pairedFingerprint(String host) async => null;
+
+  static String? pairedFingerprintSync(String host) => null;
+
+  static bool verifyPaired(String host, Uint8List certDer) => false;
+
+  static Future<void> loadPairedFingerprints() async {}
 }

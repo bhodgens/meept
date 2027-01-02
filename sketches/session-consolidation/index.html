@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>session-UI consolidation — 5 variants</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    background: #000; color: #e8e8ec; padding: 40px 48px;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255,102,0,.06), transparent);
+  }
+  h1 { font-size: 18px; color: #ff6600; margin-bottom: 4px; letter-spacing: .5px; }
+  .sub { color: #8a8a94; font-size: 12px; margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .card { border: 1px solid #2a2a32; border-radius: 6px; background: #101014; padding: 18px 20px; }
+  .card:hover { border-color: #3d3d46; }
+  .num { color: #55555e; font-size: 11px; }
+  .name { font-size: 15px; color: #00ffaa; margin: 4px 0 8px; }
+  .stance { color: #c8c8d0; font-size: 12.5px; line-height: 1.55; min-height: 88px; }
+  .meta { margin-top: 12px; font-size: 11.5px; color: #8a8a94; }
+  .meta b { color: #ffcc00; font-weight: 500; }
+  a.open {
+    display: inline-block; margin-top: 14px; padding: 6px 14px;
+    border: 1px solid #ff6600; border-radius: 4px; color: #ff6600;
+    text-decoration: none; font-size: 12px; letter-spacing: .5px;
+  }
+  a.open:hover { background: rgba(255,102,0,.12); }
+  .constant { margin-top: 30px; border-top: 1px solid #2a2a32; padding-top: 18px;
+    color: #8a8a94; font-size: 12px; line-height: 1.7; }
+  .constant span { color: #e8e8ec; }
+  .verdict { margin-top: 24px; padding: 14px 18px; border-left: 3px solid #ff6600;
+    background: rgba(255,102,0,.05); font-size: 12.5px; color: #c8c8d0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<h1>session-UI consolidation — 5 interactive variants</h1>
+<div class="sub">chat pane renamed 'sessions' · right-click context menus · 'i' detail · tasks as per-session context · click around in each, then pick</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="num">101</div>
+    <div class="name">COLUMN-FIRST — evolve what ships</div>
+    <div class="stance">Today's 288px session column stays, but absorbs the old tab: right-click menu, hover 'i' opens a tabbed detail dialog (overview|tasks|plans|trace) over chat. Filter pills + origin dropdown. Tasks rail slot dropped.</div>
+    <div class="meta">tasks rail: <b>dropped</b> · detail: <b>modal dialog</b> · smallest diff from current code</div>
+    <a class="open" href="101-column-first/index.html">open 101 →</a>
+  </div>
+  <div class="card">
+    <div class="num">102</div>
+    <div class="name">MASTER-DETAIL — roomy, always-visible data</div>
+    <div class="stance">The old sessions-tab layout promoted to the chat home: list | detail rail (overview + tasks of selection, always visible) | chat. Tasks rail kept as a cross-session board that jumps to sessions.</div>
+    <div class="meta">tasks rail: <b>kept (cross-session board)</b> · detail: <b>persistent side rail</b> · most information on screen</div>
+    <a class="open" href="102-master-detail/index.html">open 102 →</a>
+  </div>
+  <div class="card">
+    <div class="num">103</div>
+    <div class="name">DRAWER-DETAIL — zero new surfaces</div>
+    <div class="stance">The existing right-edge context drawer gains a 'session' tab (first): overview|tasks|plans|trace of the active session. Right-click 'inspect in drawer' or 'i' opens it. No modal, no new panel.</div>
+    <div class="meta">tasks rail: <b>dropped</b> · detail: <b>existing drawer</b> · cheapest build, reuses shell chrome</div>
+    <a class="open" href="103-drawer-detail/index.html">open 103 →</a>
+  </div>
+  <div class="card">
+    <div class="num">104</div>
+    <div class="name">COMMAND-DRIVEN — keyboard-first, no column</div>
+    <div class="stance">Chat spans the window. Sessions live in a real ⌘K omnibar: filter-as-you-type (try 'review', 'running', 'voice:'), arrows + enter to switch, right-click or '.' for the menu, 'i' for detail. Recent-3 switcher strip for mouse users.</div>
+    <div class="meta">tasks rail: <b>dropped</b> · detail: <b>dialog from omnibar</b> · most chrome deleted, steepest habit change</div>
+    <a class="open" href="104-command-driven/index.html">open 104 →</a>
+  </div>
+  <div class="card">
+    <div class="num">105</div>
+    <div class="name">HYBRID-CONSOLE — the integrator</div>
+    <div class="stance">Column (right-click menus, hover 'i' → drawer session tab) + drawer as the single detail home + ⌘K omnibar in a full-width top bar. Tasks rail kept: cross-session board scoped to the selected session's project, two-way highlight sync with the drawer.</div>
+    <div class="meta">tasks rail: <b>kept (project-scoped board)</b> · detail: <b>drawer</b> · most capable, most build</div>
+    <a class="open" href="105-hybrid-console/index.html">open 105 →</a>
+  </div>
+</div>
+
+<div class="constant">
+  SAME IN ALL FIVE (your rulings, held constant): <span>chat renamed 'sessions'</span> on the rail ·
+  <span>right-click context menu</span> on every session row (open / rename — really renames / archive / copy id / delete) ·
+  <span>'i' opens detail</span> · <span>tasks render per-session</span> in detail tabs ·
+  <span>run-state dots + needs-review badges</span> · filter that visibly narrows · collapse chevrons.
+  VARYING AXIS: <span>where session detail lives</span> (dialog / side rail / drawer / omnibar / drawer+omnibar) — that choice drives implementation cost and daily feel.
+</div>
+
+<div class="verdict">
+  MY TAKE: 103 (drawer-detail) if you want the cheapest build that answers every ruling — the drawer already exists in the shell, so 'i' lands in an surface that is already there.
+  105 if you also want the cross-session "what's running in this project" board and the omnibar — it composes 103 + 104 and is the variant that most changes how the app feels, for the most build.
+  101 is the safe default; 102 is best if you keep many tasks/plans open side-by-side; 104 is the power-user endgame but the hardest habit to adopt.
+</div>
+</body>
+</html>

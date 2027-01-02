@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Meepet GUI · contextual mockups · index</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.55 var(--mono);padding:26px 26px 60px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header{max-width:1180px;margin:0 auto 22px;border-bottom:1px solid var(--border);padding-bottom:14px}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.9px;margin-bottom:6px}
+h1{font-size:20px;font-weight:normal;margin-bottom:8px}
+.lede{color:var(--muted);max-width:900px}
+.wrap{max-width:1180px;margin:0 auto}
+h2{font-size:11px;letter-spacing:.9px;color:var(--faint);font-weight:normal;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h2 span{color:var(--muted)}
+.card{border:1px solid var(--border);border-radius:8px;background:var(--panel);margin-bottom:12px;overflow:hidden}
+.card .hd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 16px;cursor:pointer;background:var(--panel)}
+.card .hd:hover{background:var(--panel2)}
+.card .name{font-size:14px}
+.card .sub{color:var(--faint);font-size:11px;margin-top:3px}
+.rate{display:flex;gap:14px;align-items:center;color:var(--faint);font-size:11px}
+.rate b{color:var(--text);font-weight:normal}
+.rate .rec{color:var(--pos);border:1px solid #064a33;border-radius:4px;padding:1px 7px}
+.body{display:none;padding:0 16px 16px;border-top:1px solid var(--border)}
+.card.open .body{display:block}
+.chev{display:inline-block;color:var(--faint);margin-right:6px;transition:transform .12s;font-size:11px}
+.card.open .chev{transform:rotate(90deg);color:var(--accent)}
+.card .hd:hover .name{color:var(--accent)}
+.flow{display:grid;grid-template-columns:170px 26px 1fr 26px 1fr;gap:10px;align-items:start;margin:14px 0}
+.box{border:1px solid var(--border);border-radius:6px;padding:9px 11px;background:var(--panel2);font-size:12px}
+.box .lbl{color:var(--faint);font-size:10px;letter-spacing:.8px;margin-bottom:4px}
+.box .w{color:var(--muted);font-size:11px;margin-top:4px}
+.arrow{color:var(--faint);text-align:center;padding-top:12px;font-size:13px}
+.box.a{border-color:#3d3d46}.box.b{border-color:#3d3d46}
+.box.pick{border-color:var(--accent);box-shadow:inset 0 0 0 1px #4a2a00}
+.why{color:var(--muted);font-size:12px;margin:6px 0 12px}
+.why b{color:var(--text);font-weight:normal}
+.links{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn{font:11px var(--mono);padding:5px 12px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer;display:inline-block}
+.btn.pri{border-color:var(--accent);color:var(--accent)}
+.btn:hover{border-color:var(--accent)}
+.mini{font-size:11px;color:var(--faint)}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
+.legend div{border:1px solid var(--border);border-radius:6px;padding:9px 11px;background:var(--panel);color:var(--muted);font-size:12px}
+.legend b{color:var(--text);font-weight:normal}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+th{font-size:10px;letter-spacing:.8px;color:var(--faint);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);font-weight:normal}
+td{padding:6px 8px;border-bottom:1px solid #1a1a20;color:var(--muted)}
+td b{color:var(--text);font-weight:normal}
+.tag{font-size:10px;padding:1px 6px;border:1px solid var(--border);border-radius:4px;color:var(--muted)}
+.tag.live{color:var(--pos);border-color:#064a33}.tag.prop{color:var(--accent);border-color:#4a2a00}.tag.ref{color:var(--run);border-color:#4a3f00}
+.bar{display:flex;gap:14px;align-items:center;margin:14px 0 4px;color:var(--muted);font-size:12px}
+.bar label{cursor:pointer;user-select:none}
+</style></head><body>
+<header class="wrap">
+  <div class="eyebrow">MEEPT GUI · DESIGN MOCKUPS · 2026-12-30</div>
+  <h1>where these mockups live, and what relates to what</h1>
+  <div class="lede">Three sets exist. Two change surfaces you already have; one moves four panels out of the Tools directory.
+  Every mockup is a single HTML file with an <b>A / B switch</b> in its top bar; adding <code>#b</code> to the URL opens variant B directly.
+  Click a card title here to expand the reasoning.</div>
+  <div class="bar"><label><input type="checkbox" id="onlyRec" onchange="render()"> show only the recommended variant in each card</label>
+    <span class="mini" id="count"></span><span style="flex:1"></span>
+    <a class="btn" href="../tasks-visualization/302-tree-outline/index.html" target="_blank" rel="noopener">open the reference design</a></div>
+</header>
+
+<div class="wrap">
+
+<h2>1 · IN FLIGHT <span>· the three surfaces being rebuilt · approved "implement all three"</span></h2>
+<div class="card open" data-rec="none">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> queue · automations · tools</div>
+      <div class="sub">one shared header and filter strip, master/detail everywhere, tools gains categories and availability states</div></div>
+    <div class="rate"><span>implementation running</span></div>
+  </div>
+  <div class="body">
+    <div class="why">These three were inconsistent with plans, tasks and settings: no shared top bar, no shared filter strip, no detail pane, and the tools list had no grouping or state.
+      The rebuild rides on new primitives (<b>SurfaceTopbar</b>, <b>SurfaceFilterStrip</b>, <b>SurfaceEmptyState</b>) that the four moves below also use.</div>
+    <div class="links">
+      <a class="btn pri" href="../queue-automations-tools/01-queue/index.html" target="_blank" rel="noopener">queue</a>
+      <a class="btn" href="../queue-automations-tools/02-automations/index.html" target="_blank" rel="noopener">automations</a>
+      <a class="btn" href="../queue-automations-tools/03-tools/index.html" target="_blank" rel="noopener">tools</a>
+      <a class="mini" href="../queue-automations-tools/README.md">notes</a>
+    </div>
+  </div>
+</div>
+
+<h2>2 · PROPOSED MOVES <span>· four panels leave Tools for the place their object lives</span></h2>
+
+<div class="card" data-rec="B">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> branches <span class="tag prop">MOVE</span></div>
+      <div class="sub">today: Tools → branches · proposed: on the project, and on the session you are working in</div></div>
+    <div class="rate"><span>value <b>8</b></span><span>fit <b>10</b></span><span class="rec">recommend B</span></div>
+  </div>
+  <div class="body">
+    <div class="flow">
+      <div class="box"><div class="lbl">TODAY</div>tools → branches<div class="w">a destination you visit; no idea which project you mean</div></div>
+      <div class="arrow">→</div>
+      <div class="box a" data-v="A"><div class="lbl">A · PROJECT CHIP</div>plans / projects top bar<div class="w">popover from <code>⑂ main ▾</code>; works with no session bound</div>
+        <div class="links"><a class="btn" href="01-branches/index.html" target="_blank" rel="noopener">open A</a></div></div>
+      <div class="arrow">or</div>
+      <div class="box b pick" data-v="B"><div class="lbl">B · SESSION HEADER</div>pill on the session, list in the right slot<div class="w">switch branch where you are working, next to tasks and trace</div>
+        <div class="links"><a class="btn" href="01-branches/index.html#b" target="_blank" rel="noopener">open B</a></div></div>
+    </div>
+    <div class="why"><b>Why B is the default:</b> a branch belongs to the working tree you are in, not to a global list. A stays as the chip for unbound work. Both mount the same list widget, so building both is barely more than one.</div>
+  </div>
+</div>
+
+<div class="card" data-rec="A">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> kanban <span class="tag prop">MOVE</span></div>
+      <div class="sub">today: Tools → kanban · proposed: a tab on the project, with an optional split beside tasks</div></div>
+    <div class="rate"><span>value <b>8</b></span><span>fit <b>10</b></span><span class="rec">recommend A + B toggle</span></div>
+  </div>
+  <div class="body">
+    <div class="flow">
+      <div class="box"><div class="lbl">TODAY</div>tools → kanban<div class="w">replaces the whole pane; the task tree disappears</div></div>
+      <div class="arrow">→</div>
+      <div class="box a pick" data-v="A"><div class="lbl">A · PROJECT TAB</div>overview / plans / tasks / board<div class="w">full width for columns; consistent with how plans and tasks already live</div>
+        <div class="links"><a class="btn" href="02-kanban/index.html" target="_blank" rel="noopener">open A</a></div></div>
+      <div class="arrow">or</div>
+      <div class="box b" data-v="B"><div class="lbl">B · SPLIT</div>task tree left, board right<div class="w">a card and its task visible at once; columns get narrow</div>
+        <div class="links"><a class="btn" href="02-kanban/index.html#b" target="_blank" rel="noopener">open B</a></div></div>
+    </div>
+    <div class="why"><b>Why A is the home:</b> a board is a project artifact and tabs are how the project already presents itself. B is the better working mode, so it is a toggle on the board header rather than a competing home.</div>
+  </div>
+</div>
+
+<div class="card" data-rec="A">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> memory review <span class="tag prop">MOVE</span></div>
+      <div class="sub">today: Tools → memory review · proposed: one attention queue, with an inline entry in memory</div></div>
+    <div class="rate"><span>value <b>7</b></span><span>fit <b>9</b></span><span class="rec">recommend A</span></div>
+  </div>
+  <div class="body">
+    <div class="flow">
+      <div class="box"><div class="lbl">TODAY</div>tools → memory review<div class="w">invisible unless you go looking; approvals and reflection sit elsewhere</div></div>
+      <div class="arrow">→</div>
+      <div class="box a pick" data-v="A"><div class="lbl">A · ATTENTION QUEUE</div>overwatch › needs you<div class="w">approvals, memory claims and reflection in one list with kind chips</div>
+        <div class="links"><a class="btn" href="03-memory-review/index.html" target="_blank" rel="noopener">open A</a></div></div>
+      <div class="arrow">or</div>
+      <div class="box b" data-v="B"><div class="lbl">B · INLINE IN MEMORY</div>banner inside the memory panel<div class="w">review where the memories live; only seen if you open memory</div>
+        <div class="links"><a class="btn" href="03-memory-review/index.html#b" target="_blank" rel="noopener">open B</a></div></div>
+    </div>
+    <div class="why"><b>Why A:</b> three kinds of "someone is waiting on you" currently live in three places, so one gets missed. B is a useful second entry point, not the home.</div>
+  </div>
+</div>
+
+<div class="card" data-rec="B">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> changes <span class="tag prop">MOVE</span></div>
+      <div class="sub">today: Tools → changes and the drawer tab · proposed: the right slot, with a full review page on demand</div></div>
+    <div class="rate"><span>value <b>7</b></span><span>fit <b>9</b></span><span class="rec">recommend B + A escalation</span></div>
+  </div>
+  <div class="body">
+    <div class="flow">
+      <div class="box"><div class="lbl">TODAY</div>two homes already<div class="w">a drawer tab and a Tools destination with different chrome</div></div>
+      <div class="arrow">→</div>
+      <div class="box a" data-v="A"><div class="lbl">A · REVIEW PAGE</div>full width, file list + diff<div class="w">right shape for a large change set; leaves the conversation</div>
+        <div class="links"><a class="btn" href="04-changes/index.html" target="_blank" rel="noopener">open A</a></div></div>
+      <div class="arrow">or</div>
+      <div class="box b pick" data-v="B"><div class="lbl">B · RIGHT SLOT</div>tab beside session, tasks, trace<div class="w">review while the conversation stays visible</div>
+        <div class="links"><a class="btn" href="04-changes/index.html#b" target="_blank" rel="noopener">open B</a></div></div>
+    </div>
+    <div class="why"><b>Why B, with A behind it:</b> review happens mid-conversation, so the pane is the default; "review all" escalates to the page for big sets. Today's duplicate Tools destination disappears either way.</div>
+  </div>
+</div>
+
+<h2>3 · REFERENCE <span>· already decided or shipped; the others copy its grammar</span></h2>
+<div class="card" data-rec="none">
+  <div class="hd" onclick="toggle(this)">
+    <div><div class="name"><span class="chev">&#9656;</span> 302 tasks tree <span class="tag live">SHIPPED</span></div>
+      <div class="sub">the rail Tasks section · master/detail, filter strip, live durations, per-step tool calls</div></div>
+    <div class="rate"><span>merged 4bbc712d9</span></div>
+  </div>
+  <div class="body">
+    <div class="why">This is the surface the owner picked and the layout every mockup above imitates: eyebrow + title + counts, a filter strip, a list, a detail pane.</div>
+    <div class="links"><a class="btn pri" href="../tasks-visualization/302-tree-outline/index.html" target="_blank" rel="noopener">open 302</a>
+      <a class="mini" href="../tasks-visualization/index.html">the five candidate layouts</a></div>
+  </div>
+</div>
+
+<h2>4 · HOW TO READ ANY OF THEM</h2>
+<div class="legend">
+  <div><b>A / B switch</b><br>top-right of every mockup; swaps the placement being shown.</div>
+  <div><b>#b in the URL</b><br>opens variant B straight away, useful for comparing two tabs.</div>
+  <div><b>Everything is clickable</b><br>chips filter, rows select, toggles flip, cards move, accept/reject updates counts.</div>
+  <div><b>?selftest=1</b><br>appends a pass/fail line to <code>data-selftest</code>; 23 assertions across the four moves.</div>
+</div>
+
+<h2>5 · RATINGS AT A GLANCE</h2>
+<table><thead><tr><th>surface</th><th>object</th><th>scope</th><th>value</th><th>fit</th><th>recommended</th></tr></thead><tbody>
+  <tr><td><b>branches</b></td><td>git branches</td><td>project</td><td>8</td><td>10</td><td>B, with A's chip kept</td></tr>
+  <tr><td><b>kanban</b></td><td>board, cards, leases</td><td>project</td><td>8</td><td>10</td><td>A, B as split toggle</td></tr>
+  <tr><td><b>memory review</b></td><td>pending claims</td><td>attention</td><td>7</td><td>9</td><td>A, B as second entry</td></tr>
+  <tr><td><b>changes</b></td><td>pending file changes</td><td>session</td><td>7</td><td>9</td><td>B, A as escalation</td></tr>
+</tbody></table>
+<div class="mini" style="margin-top:10px">value = gain from the move (1-10) · fit = how strongly the object is bound to a project, session or agent (10 = meaningless outside it)</div>
+
+</div>
+<script>
+function toggle(hd){ hd.parentElement.classList.toggle('open'); }
+function render(){
+  const only=document.getElementById('onlyRec').checked;
+  let shown=0, hidden=0;
+  document.querySelectorAll('.card').forEach(c=>{
+    const rec=c.dataset.rec;
+    c.querySelectorAll('.box[data-v]').forEach(b=>{
+      const keep = !only || rec==='none' || rec.includes(b.dataset.v);
+      b.style.display = keep ? '' : 'none';
+      if(!keep) hidden++; else shown++;
+    });
+  });
+  document.getElementById('count').textContent = only ? ('showing '+shown+' recommended variant(s), hiding '+hidden) : 'both variants shown';
+}
+render();
+if(location.search.includes('selftest')){
+  const out=[]; const chk=(n,c)=>out.push((c?'PASS ':'FAIL ')+n);
+  const card=document.querySelector('.card[data-rec="B"]');
+  toggle(card.querySelector('.hd')); chk('card expands',card.classList.contains('open'));
+  document.getElementById('onlyRec').checked=true; render();
+  const b=card.querySelector('.box[data-v="A"]');
+  chk('recommended-only hides the other variant',b.style.display==='none');
+  chk('recommended variant stays visible',card.querySelector('.box[data-v="B"]').style.display!=='none');
+  document.getElementById('onlyRec').checked=false; render();
+  chk('reset shows both',b.style.display!=='none');
+  chk('links resolve relative',!!document.querySelector('a[href="01-branches/index.html"]'));
+  document.title='SELFTEST '+(out.every(x=>x.startsWith('PASS'))?'PASS':'FAIL')+' :: '+out.join(' | ');
+  document.body.dataset.selftest=out.join(' | ');
+}
+</script></body></html>

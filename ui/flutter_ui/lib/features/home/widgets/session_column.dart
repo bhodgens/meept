@@ -51,6 +51,7 @@ import 'package:flutter/services.dart'
         LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../../core/router.dart';
 import '../../../core/session_steer.dart';
 import '../../../dialogs/fork_session_dialog.dart' show showForkSessionDialog;
@@ -69,6 +70,9 @@ import '../../../services/session_notifier.dart'
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../theme/typography.dart' show CyberpunkTypography;
+// C7: kIosTouchTarget (44) — the iOS 44x44 hit-target floor (leaf
+// 02-ios-shell/06-session-column-touch). Desktop geometry is unchanged.
+import '../../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../../automations/automations_tab.dart'
     show
         AutomationFilter,
@@ -112,6 +116,10 @@ const double kSessionRowHeight = 46;
 
 /// Width of the selected-row rule (GUI-C2: 3px primary left rule).
 const double kSessionRowRuleWidth = 3;
+
+/// iOS touch-target floor for header/list controls (C7: 44pt). Zero on
+/// desktop so the compact desktop header keeps its pinned geometry.
+double get _touchFloor => isIosPlatform ? kIosTouchTarget : 0;
 
 // -----------------------------------------------------------------------------
 // Filters
@@ -2482,6 +2490,32 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           )
         : const <String>[];
 
+    // Aggregate badge chips (collapsed groups only). Built once so the iOS
+    // narrow column can wrap them in a Flexible row that ellipsizes instead
+    // of overflowing; desktop spreads them inline exactly as before.
+    final badgeWidgets = <Widget>[
+      for (final badge in badges)
+        Container(
+          key: ValueKey('$keyName-badge-$badge'),
+          margin: const EdgeInsets.only(right: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            border: Border.all(color: palette.border),
+            borderRadius: BorderRadius.circular(3),
+          ),
+          child: Text(
+            badge,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: palette.textMuted,
+            ),
+          ),
+        ),
+    ];
+
     return Container(
       key: ValueKey(keyName),
       decoration: BoxDecoration(
@@ -2552,26 +2586,21 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               ),
             ),
           ),
-          if (badges.isNotEmpty) ...[
+          if (badgeWidgets.isNotEmpty) ...[
             const SizedBox(width: 4),
-            for (final badge in badges)
-              Container(
-                key: ValueKey('$keyName-badge-$badge'),
-                margin: const EdgeInsets.only(right: 3),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  border: Border.all(color: palette.border),
-                  borderRadius: BorderRadius.circular(3),
+            // iOS (280pt column): let the badge row share the flexible space
+            // and ellipsize rather than push the header past its width.
+            if (isIosPlatform)
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final widget in badgeWidgets) Flexible(child: widget),
+                  ],
                 ),
-                child: Text(
-                  badge,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textMuted,
-                  ),
-                ),
-              ),
+              )
+            else
+              ...badgeWidgets,
           ],
           const SizedBox(width: 2),
           Text(
@@ -2642,29 +2671,34 @@ class _SessionLaneTab extends StatelessWidget {
       child: InkWell(
         key: ValueKey(keyName),
         onTap: onTap,
-        child: Container(
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? palette.primary : Colors.transparent,
-                width: 1.5,
+        // iOS touch parity (C7): the lane tab keeps its underline look but
+        // grows to a 44pt tall hit target. Desktop floor is 0 (unchanged).
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: _touchFloor),
+          child: Container(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: selected ? palette.primary : Colors.transparent,
+                  width: 1.5,
+                ),
               ),
             ),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              // UAC UX-12: no explicit type below 11px in the session column.
-              // The lane tab shipped at 10px; 11px keeps the lowercase label
-              // legible without changing the tab geometry.
-              fontSize: 11,
-              letterSpacing: 0.4,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? palette.primary : palette.textMuted,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                // UAC UX-12: no explicit type below 11px in the session column.
+                // The lane tab shipped at 10px; 11px keeps the lowercase label
+                // legible without changing the tab geometry.
+                fontSize: 11,
+                letterSpacing: 0.4,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? palette.primary : palette.textMuted,
+              ),
             ),
           ),
         ),
@@ -2970,11 +3004,21 @@ class _NewSessionButton extends StatelessWidget {
       child: InkWell(
         key: ValueKey(keyName),
         onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Text(
-            '+ new',
-            style: TextStyle(fontSize: 11, color: palette.primary),
+        // iOS touch parity (C7): 44x44 hit target around the `+ new` chip.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: _touchFloor,
+            minHeight: _touchFloor,
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isIosPlatform ? 8 : 4,
+              vertical: isIosPlatform ? 12 : 2,
+            ),
+            child: Text(
+              '+ new',
+              style: TextStyle(fontSize: 11, color: palette.primary),
+            ),
           ),
         ),
       ),

@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meept — variant 203: MODAL-BROWSER new-session picker</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-h:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --r:6px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg);
+    background-image:
+      radial-gradient(1200px 700px at 75% 10%, rgba(255,102,0,.03), transparent 60%),
+      radial-gradient(900px 600px at 20% 90%, rgba(255,255,255,.025), transparent 55%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 48px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.014) 0 1px, transparent 1px 48px);
+    color:var(--text);
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; overflow:hidden; user-select:none;
+  }
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;}
+
+  /* ---------- rail ---------- */
+  #rail{
+    width:68px; flex:none; background:rgba(16,16,20,.85);
+    border-right:1px solid var(--border);
+    display:flex; flex-direction:column; align-items:center;
+    padding:10px 0; gap:2px;
+  }
+  .rail-item{
+    width:60px; padding:8px 0 7px; border-radius:var(--r);
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    color:var(--faint); cursor:pointer; position:relative;
+  }
+  .rail-item:hover{color:var(--muted); background:rgba(255,255,255,.03);}
+  .rail-item.active{color:var(--primary); background:rgba(255,102,0,.07);}
+  .rail-item.active::before{
+    content:""; position:absolute; left:-4px; top:8px; bottom:8px;
+    width:3px; background:var(--primary); border-radius:2px;
+  }
+  .rail-item svg{width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.6;}
+  .rail-item .lbl{font-size:9px; letter-spacing:.04em;}
+  .rail-item .badge{
+    position:absolute; top:4px; right:8px; min-width:14px; height:14px;
+    border-radius:7px; background:var(--primary); color:#000;
+    font-size:9px; font-weight:700; display:flex; align-items:center;
+    justify-content:center; padding:0 3px;
+  }
+  #rail .spacer{flex:1;}
+
+  /* ---------- session column ---------- */
+  #main{flex:1; display:flex; min-width:0;}
+  #col{
+    width:288px; flex:none; background:var(--panel);
+    border-right:1px solid var(--border);
+    display:flex; flex-direction:column; min-height:0;
+    transition:width .18s ease;
+  }
+  body.collapsed #col{width:0; border-right:none; overflow:hidden;}
+  #colstrip{
+    display:none; width:26px; flex:none; background:var(--panel);
+    border-right:1px solid var(--border);
+    align-items:center; justify-content:center; cursor:pointer; color:var(--muted);
+  }
+  body.collapsed #colstrip{display:flex;}
+  #colstrip:hover{color:var(--primary); background:var(--panel2);}
+  #colhead{padding:10px 10px 8px; border-bottom:1px solid var(--border);}
+  #colhead .row1{display:flex; align-items:center; gap:6px; margin-bottom:8px;}
+  #colhead h2{font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; flex:1;}
+  #newbtn{
+    background:var(--primary); color:#000; border:none; border-radius:var(--r);
+    font-size:11px; font-weight:700; padding:3px 8px; cursor:pointer;
+  }
+  #newbtn:hover{filter:brightness(1.15);}
+  .chev{
+    background:none; border:1px solid var(--border); border-radius:var(--r);
+    color:var(--muted); width:22px; height:22px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; font-size:12px;
+  }
+  .chev:hover{border-color:var(--border-h); color:var(--text);}
+  #colhead .row2{display:flex; align-items:center; gap:6px;}
+  #countbadge{font-size:10px; color:var(--faint); flex:1;}
+  #originsel{
+    background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:var(--r); font-size:10.5px; padding:2px 4px; outline:none; cursor:pointer;
+  }
+  #originsel:hover{border-color:var(--border-h);}
+
+  #sesslist{flex:1; overflow-y:auto; padding:4px 6px 10px;}
+  .grp-head{
+    display:flex; align-items:center; gap:5px; padding:7px 6px 3px;
+    font-size:10px; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--faint); cursor:pointer;
+  }
+  .grp-head:hover{color:var(--muted);}
+  .grp-head .tri{font-size:8px; width:10px; transition:transform .12s;}
+  .grp-head.closed .tri{transform:rotate(-90deg);}
+  .grp-head .n{margin-left:auto; font-size:9px;}
+  .row{
+    padding:6px 7px; border-radius:var(--r); cursor:pointer;
+    border:1px solid transparent; position:relative; margin-bottom:1px;
+  }
+  .row:hover{background:var(--panel2); border-color:var(--border);}
+  .row.sel{background:rgba(255,102,0,.09); border-color:rgba(255,102,0,.55);}
+  .row .l1{display:flex; align-items:center; gap:6px;}
+  .dot{width:7px; height:7px; border-radius:50%; flex:none;}
+  .dot.ok{background:var(--pos);} .dot.running{background:var(--run);}
+  .dot.running.pulse{animation:pulse 1.2s infinite;}
+  .dot.error{background:var(--err);}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  .row .nm{flex:1; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .row .flag{
+    font-size:8.5px; font-weight:700; color:var(--run);
+    border:1px solid rgba(255,204,0,.45); border-radius:3px; padding:0 3px; flex:none;
+  }
+  .row .i-btn{
+    flex:none; width:16px; height:16px; border-radius:50%; border:1px solid var(--border);
+    color:var(--faint); font-size:9px; font-style:italic; font-family:Georgia,serif;
+    display:none; align-items:center; justify-content:center; background:var(--panel);
+    cursor:pointer;
+  }
+  .row:hover .i-btn, .row.sel .i-btn{display:flex;}
+  .row .i-btn:hover{color:var(--primary); border-color:var(--primary);}
+  .row .l2{display:flex; gap:6px; margin-top:2px; padding-left:13px; font-size:10px; color:var(--faint);}
+  .row .l2 .orig{color:var(--muted);}
+  .row.archived{opacity:.42;}
+
+  /* ---------- chat pane ---------- */
+  #chat{flex:1; display:flex; flex-direction:column; min-width:0; background:rgba(0,0,0,.55);}
+  #chathead{
+    display:flex; align-items:center; gap:8px; padding:9px 14px;
+    border-bottom:1px solid var(--border); background:rgba(16,16,20,.7);
+  }
+  #chtitle{font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .chip{
+    font-size:10px; padding:1px 7px; border-radius:9px;
+    border:1px solid var(--border); color:var(--muted); white-space:nowrap;
+  }
+  .chip.origin-human{color:#6ecbff; border-color:rgba(110,203,255,.4);}
+  .chip.origin-agent{color:#c79bff; border-color:rgba(199,155,255,.4);}
+  .chip.origin-voice{color:var(--pos); border-color:rgba(0,255,170,.4);}
+  .chip.proj{color:var(--primary); border-color:rgba(255,102,0,.45);}
+  .chip.unbound{color:var(--faint); border-style:dashed;}
+  #chathead .sp{flex:1;}
+  #chstate{font-size:10.5px; display:flex; align-items:center; gap:5px; color:var(--muted);}
+  #info-open{
+    background:none; border:1px solid var(--border); border-radius:var(--r);
+    color:var(--muted); width:22px; height:22px; cursor:pointer;
+    font-style:italic; font-family:Georgia,serif; font-size:12px;
+  }
+  #info-open:hover{color:var(--primary); border-color:var(--primary);}
+  #msgs{flex:1; overflow-y:auto; padding:16px 18px; display:flex; flex-direction:column; gap:12px;}
+  .bub{max-width:70%; padding:8px 11px; border-radius:var(--r); font-size:12.5px;}
+  .bub.user{align-self:flex-end; background:rgba(255,102,0,.14); border:1px solid rgba(255,102,0,.35);}
+  .bub.agent{align-self:flex-start; background:var(--panel2); border:1px solid var(--border);}
+  .bub .who{font-size:9.5px; color:var(--faint); margin-bottom:3px; letter-spacing:.05em; text-transform:uppercase;}
+  .bub .meta{font-size:9.5px; color:var(--faint); margin-top:4px;}
+  #emptymsg{
+    margin:auto; text-align:center; color:var(--faint); font-size:12px; line-height:1.8;
+  }
+  #emptymsg .big{font-size:13px; color:var(--muted);}
+  #chipsrow{display:flex; gap:6px; padding:8px 14px 0; border-top:1px solid var(--border); background:rgba(16,16,20,.7);}
+  .modechip{
+    font-size:10px; padding:2px 9px; border-radius:10px; cursor:pointer;
+    border:1px solid var(--border); color:var(--muted); background:transparent;
+  }
+  .modechip:hover{border-color:var(--border-h); color:var(--text);}
+  .modechip.on{background:rgba(255,102,0,.12); border-color:var(--primary); color:var(--primary); font-weight:700;}
+  #inputrow{display:flex; gap:8px; padding:8px 14px 10px; background:rgba(16,16,20,.7);}
+  #chatin{
+    flex:1; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r);
+    color:var(--text); font:12.5px system-ui; padding:7px 10px; outline:none;
+  }
+  #chatin:focus{border-color:var(--primary);}
+  #send{
+    background:var(--primary); color:#000; border:none; border-radius:var(--r);
+    font-weight:700; font-size:12px; padding:0 14px; cursor:pointer;
+  }
+  #send:hover{filter:brightness(1.15);}
+
+  /* ---------- NEW-SESSION MODAL (the variant) ---------- */
+  #scrim{
+    position:fixed; inset:0; background:rgba(0,0,0,.62); z-index:60;
+    display:none; align-items:flex-start; justify-content:center;
+    padding-top:14vh;
+  }
+  #scrim.open{display:flex;}
+  #pmodal{
+    width:480px; max-height:600px; display:flex; flex-direction:column;
+    background:var(--panel); border:1px solid var(--border-h); border-radius:8px;
+    box-shadow:0 18px 60px rgba(0,0,0,.75), 0 0 0 1px rgba(255,102,0,.12);
+    overflow:hidden;
+    animation:pin .13s ease;
+  }
+  @keyframes pin{from{opacity:0; transform:translateY(-8px) scale(.985);}to{opacity:1;}}
+  #pm-head{
+    display:flex; align-items:center; gap:8px; padding:10px 14px;
+    border-bottom:1px solid var(--border); background:var(--panel2);
+  }
+  #pm-head h3{font-size:13px; font-weight:700; flex:1;}
+  #pm-close{
+    background:none; border:1px solid var(--border); border-radius:var(--r);
+    color:var(--muted); width:22px; height:22px; cursor:pointer; font-size:11px;
+  }
+  #pm-close:hover{color:var(--err); border-color:var(--err);}
+  #pm-searchwrap{padding:10px 14px 8px; border-bottom:1px solid var(--border);}
+  #pm-search{
+    width:100%; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r);
+    color:var(--text); font:13px system-ui; padding:7px 10px; outline:none;
+  }
+  #pm-search:focus{border-color:var(--primary);}
+  #plist{flex:1; overflow-y:auto; padding:6px 8px 10px;}
+  .p-sec{
+    display:flex; align-items:center; gap:6px; padding:8px 7px 3px;
+    font-size:10px; letter-spacing:.07em; text-transform:uppercase; color:var(--faint);
+  }
+  .p-sec .star{color:var(--run); font-size:9px;}
+  .p-entry{
+    display:flex; align-items:center; gap:9px; padding:7px 9px; margin-bottom:1px;
+    border-radius:var(--r); border:1px solid transparent; cursor:pointer;
+  }
+  .p-entry:hover{background:var(--panel2); border-color:var(--border);}
+  .p-entry.hl{background:rgba(255,102,0,.10); border-color:rgba(255,102,0,.55);}
+  .p-entry .ic{
+    flex:none; width:24px; height:24px; border-radius:var(--r);
+    display:flex; align-items:center; justify-content:center;
+    background:var(--panel2); border:1px solid var(--border); color:var(--muted);
+  }
+  .p-entry.hl .ic{color:var(--primary); border-color:rgba(255,102,0,.5);}
+  .p-entry .ic svg{width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:1.6;}
+  .p-entry .mid{flex:1; min-width:0;}
+  .p-entry .pn{font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:6px;}
+  .p-entry .pp{font-size:10px; color:var(--faint); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .p-entry .cnt{flex:none; font-size:10px; color:var(--muted);}
+  .p-entry .recent-tag{
+    flex:none; font-size:8.5px; font-weight:700; color:var(--run);
+    border:1px solid rgba(255,204,0,.4); border-radius:3px; padding:0 3px;
+  }
+  .p-none{
+    margin:8px 4px 2px; padding:10px 12px; border-radius:var(--r); cursor:pointer;
+    border:1px dashed var(--border); background:transparent;
+    display:flex; align-items:center; gap:10px;
+  }
+  .p-none:hover{border-color:var(--border-h); background:var(--panel2);}
+  .p-none.hl{border-color:rgba(255,102,0,.6); background:rgba(255,102,0,.08);}
+  .p-none .ic{
+    flex:none; width:26px; height:26px; border-radius:var(--r);
+    display:flex; align-items:center; justify-content:center;
+    color:var(--faint); border:1px dashed var(--border);
+  }
+  .p-none.hl .ic{color:var(--primary);}
+  .p-none .pn{font-size:12.5px; font-weight:600;}
+  .p-none .pp{font-size:10.5px; color:var(--faint); margin-top:1px;}
+  .p-empty{padding:18px 10px; text-align:center; color:var(--faint); font-size:12px;}
+  #pm-foot{
+    display:flex; gap:12px; padding:7px 14px; border-top:1px solid var(--border);
+    background:var(--panel2); font-size:10px; color:var(--faint);
+  }
+  #pm-foot b{color:var(--muted); font-weight:600; font-family:ui-monospace,monospace;}
+
+  /* ---------- detail overlay ---------- */
+  #backdrop{
+    position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
+    align-items:center; justify-content:center; z-index:50;
+  }
+  #backdrop.open{display:flex;}
+  #dialog{
+    width:640px; max-height:620px; background:var(--panel);
+    border:1px solid var(--border-h); border-radius:8px;
+    box-shadow:0 18px 60px rgba(0,0,0,.7), 0 0 0 1px rgba(255,102,0,.12);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  #dlg-head{display:flex; align-items:center; gap:8px; padding:11px 14px; border-bottom:1px solid var(--border); background:var(--panel2);}
+  #dlg-title{font-size:13px; font-weight:700; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  #dlg-close{background:none; border:1px solid var(--border); border-radius:var(--r); color:var(--muted); width:22px; height:22px; cursor:pointer;}
+  #dlg-close:hover{color:var(--err); border-color:var(--err);}
+  #tabs{display:flex; gap:2px; padding:6px 10px 0; border-bottom:1px solid var(--border);}
+  .tab{
+    padding:5px 12px; font-size:11.5px; color:var(--muted); cursor:pointer;
+    border:1px solid transparent; border-bottom:none; border-radius:var(--r) var(--r) 0 0;
+  }
+  .tab:hover{color:var(--text);}
+  .tab.on{color:var(--primary); background:var(--panel); border-color:var(--border); font-weight:700;
+    box-shadow:inset 0 2px 0 var(--primary);}
+  #dlg-body{flex:1; overflow-y:auto; padding:14px;}
+  .kv{display:grid; grid-template-columns:110px 1fr; gap:4px 10px; font-size:12px; margin-bottom:14px;}
+  .kv .k{color:var(--faint);}
+  .kv .v{color:var(--text);}
+  .sec-h{font-size:10px; letter-spacing:.07em; text-transform:uppercase; color:var(--faint); margin:14px 0 6px;}
+  .titem{
+    display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:3px;
+    background:var(--panel2); border:1px solid var(--border); border-radius:var(--r); font-size:12px;
+  }
+  .tchip{font-size:9px; font-weight:700; padding:1px 6px; border-radius:8px; letter-spacing:.03em; flex:none;}
+  .tchip.queued{color:var(--muted); border:1px solid var(--border);}
+  .tchip.running{color:var(--run); border:1px solid rgba(255,204,0,.45);}
+  .tchip.done{color:var(--pos); border:1px solid rgba(0,255,170,.4);}
+  .tchip.failed{color:var(--err); border:1px solid rgba(255,77,77,.45);}
+  .titem .tn{flex:1;}
+  .planitem{padding:7px 9px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r); margin-bottom:4px; font-size:12px;}
+  .planitem .pn{font-weight:700; margin-bottom:2px;}
+  .planitem .pd{color:var(--muted); font-size:11px;}
+  .planitem .ps{margin-top:4px; height:4px; background:#000; border-radius:2px; overflow:hidden;}
+  .planitem .ps i{display:block; height:100%; background:var(--primary);}
+  .trline{
+    display:flex; gap:8px; align-items:baseline; padding:4px 8px; font-size:11px;
+    border-left:2px solid var(--border); margin-bottom:3px; background:rgba(255,255,255,.015);
+  }
+  .trline .ts{color:var(--faint); flex:none; width:44px;}
+  .trline .route{color:var(--primary); flex:none; width:120px;}
+  .trline .mdl{color:#6ecbff; flex:none; width:150px;}
+  .trline .lat{color:var(--pos); flex:none;}
+  .trline .why{color:var(--muted);}
+
+  /* ---------- context menu ---------- */
+  #ctxmenu{
+    position:fixed; z-index:80; min-width:160px; background:var(--panel2);
+    border:1px solid var(--border-h); border-radius:var(--r);
+    box-shadow:0 10px 30px rgba(0,0,0,.6); display:none; padding:4px;
+  }
+  #ctxmenu.open{display:block;}
+  .ctx-it{
+    display:flex; align-items:center; gap:8px; padding:5px 9px; border-radius:4px;
+    font-size:12px; color:var(--text); cursor:pointer;
+  }
+  .ctx-it:hover{background:rgba(255,102,0,.12); color:var(--primary);}
+  .ctx-it.danger:hover{background:rgba(255,77,77,.12); color:var(--err);}
+  .ctx-it .key{margin-left:auto; color:var(--faint); font-size:10px;}
+  .ctx-sep{height:1px; background:var(--border); margin:4px 2px;}
+
+  /* ---------- mini modal (rename / confirm) ---------- */
+  #mini{
+    position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.5);
+    display:none; align-items:center; justify-content:center;
+  }
+  #mini.open{display:flex;}
+  #mini .box{
+    width:340px; background:var(--panel); border:1px solid var(--border-h);
+    border-radius:8px; padding:14px; box-shadow:0 14px 40px rgba(0,0,0,.7);
+  }
+  #mini h3{font-size:13px; margin-bottom:10px;}
+  #mini input{
+    width:100%; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r);
+    color:var(--text); font:12.5px system-ui; padding:6px 9px; outline:none; margin-bottom:12px;
+  }
+  #mini input:focus{border-color:var(--primary);}
+  #mini .btns{display:flex; gap:8px; justify-content:flex-end;}
+  #mini button{
+    border-radius:var(--r); border:1px solid var(--border); background:none;
+    color:var(--text); font-size:12px; padding:4px 12px; cursor:pointer;
+  }
+  #mini button.pri{background:var(--primary); border-color:var(--primary); color:#000; font-weight:700;}
+  #mini button.dang{background:var(--err); border-color:var(--err); color:#000; font-weight:700;}
+  #mini button:hover{filter:brightness(1.15);}
+
+  /* ---------- toast ---------- */
+  #toasts{position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:100; display:flex; flex-direction:column; gap:6px; align-items:center;}
+  .toast{
+    background:var(--panel2); border:1px solid var(--primary); border-radius:var(--r);
+    padding:6px 14px; font-size:12px; color:var(--text);
+    box-shadow:0 6px 20px rgba(0,0,0,.6); animation:tin .15s ease;
+  }
+  @keyframes tin{from{opacity:0; transform:translateY(6px);}to{opacity:1;}}
+  ::-webkit-scrollbar{width:8px;}
+  ::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+</style>
+</head>
+<body>
+
+<nav id="rail">
+  <div class="rail-item active" data-sec="sessions">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><rect x="3" y="12" width="12" height="8" rx="1"/></svg>
+    <span class="lbl">sessions</span><span class="badge" id="rail-badge">14</span>
+  </div>
+  <div class="rail-item" data-sec="plans">
+    <svg viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5z"/><path d="M8 12h8M8 16h5"/></svg>
+    <span class="lbl">plans</span>
+  </div>
+  <div class="rail-item" data-sec="tasks">
+    <svg viewBox="0 0 24 24"><path d="M4 6l2 2 3-3M4 14l2 2 3-3"/><path d="M12 7h8M12 15h8"/></svg>
+    <span class="lbl">tasks</span>
+  </div>
+  <div class="rail-item" data-sec="agents">
+    <svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="2"/><circle cx="9.5" cy="12" r="1.2"/><circle cx="14.5" cy="12" r="1.2"/><path d="M12 7V4"/></svg>
+    <span class="lbl">agents</span>
+  </div>
+  <div class="rail-item" data-sec="overwatch">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+    <span class="lbl">overwatch</span>
+  </div>
+  <div class="rail-item" data-sec="queue">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+    <span class="lbl">queue</span>
+  </div>
+  <div class="rail-item" data-sec="automations">
+    <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>
+    <span class="lbl">automations</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="rail-item" data-sec="settings">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+    <span class="lbl">settings</span>
+  </div>
+</nav>
+
+<div id="main">
+  <div id="col">
+    <div id="colhead">
+      <div class="row1">
+        <h2>Sessions</h2>
+        <button id="newbtn">+ new</button>
+        <button class="chev" id="collapse-btn" title="Collapse session column">&#xAB;</button>
+      </div>
+      <div class="row2">
+        <span id="countbadge"></span>
+        <select id="originsel">
+          <option value="all">origin: all</option>
+          <option value="human">human</option>
+          <option value="agent">agent</option>
+          <option value="voice">voice</option>
+        </select>
+      </div>
+    </div>
+    <div id="sesslist"></div>
+  </div>
+  <div id="colstrip" title="Expand session column">&#xBB;</div>
+
+  <div id="chat">
+    <div id="chathead">
+      <span class="dot ok" id="ch-dot"></span>
+      <span id="chtitle">—</span>
+      <span class="chip proj" id="ch-proj"></span>
+      <span class="chip" id="ch-orig"></span>
+      <span class="chip mono" id="ch-meta"></span>
+      <span class="sp"></span>
+      <span id="chstate"></span>
+      <button id="info-open" title="Session detail">i</button>
+    </div>
+    <div id="msgs"></div>
+    <div id="chipsrow">
+      <button class="modechip" data-m="steer">steer</button>
+      <button class="modechip" data-m="verbose">verbose</button>
+      <button class="modechip" data-m="tts">tts</button>
+    </div>
+    <div id="inputrow">
+      <input id="chatin" placeholder="Message…  (/ for slash commands)">
+      <button id="send">Send</button>
+    </div>
+  </div>
+</div>
+
+<!-- new-session project browser modal -->
+<div id="scrim">
+  <div id="pmodal">
+    <div id="pm-head">
+      <h3>new session</h3>
+      <span class="chip mono" style="font-size:9.5px;">pick a project corpus</span>
+      <button id="pm-close" title="Cancel">&#10005;</button>
+    </div>
+    <div id="pm-searchwrap">
+      <input id="pm-search" placeholder="filter projects&#8230;" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="plist"></div>
+    <div id="pm-foot">
+      <span><b>&#8593;&#8595;</b> navigate</span>
+      <span><b>&#8629;</b> create</span>
+      <span><b>esc</b> cancel</span>
+    </div>
+  </div>
+</div>
+
+<!-- session detail dialog -->
+<div id="backdrop">
+  <div id="dialog">
+    <div id="dlg-head">
+      <span class="dot ok" id="dlg-dot"></span>
+      <span id="dlg-title">session</span>
+      <span class="chip mono" id="dlg-id"></span>
+      <button id="dlg-close">&#10005;</button>
+    </div>
+    <div id="tabs">
+      <div class="tab on" data-t="overview">overview</div>
+      <div class="tab" data-t="tasks">tasks</div>
+      <div class="tab" data-t="plans">plans</div>
+      <div class="tab" data-t="trace">trace</div>
+    </div>
+    <div id="dlg-body"></div>
+  </div>
+</div>
+
+<div id="ctxmenu"></div>
+
+<div id="mini">
+  <div class="box">
+    <h3 id="mini-title"></h3>
+    <input id="mini-input" style="display:none">
+    <div id="mini-msg" style="font-size:12px;color:var(--muted);margin-bottom:12px;"></div>
+    <div class="btns">
+      <button id="mini-cancel">Cancel</button>
+      <button id="mini-ok" class="pri">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+/* ================= fake data ================= */
+const MODEL = "glm-5.3-flash";
+const SESSIONS = [
+ {id:"sess-a41f", name:"fix scheduler race", project:"meept", state:"running", msgs:42, last:"2m", review:false, origin:"agent",
+  created:"2026-12-22", tokens:"182.4k",
+  tasks:[["pin mutex ordering in tick loop","done"],["repro race under sim load","done"],["patch scheduler tick","running"],["add regression cell","queued"]],
+  plans:[["scheduler-race fix plan","4/7 leaves complete",57]],
+  trace:[["12:04:11","turn/plan-leaf",MODEL,"412ms","leaf verdict rubric"],["12:04:40","dispatch/worker",MODEL,"1.9s","batch of 3 leaves"],["12:06:02","turn/user",MODEL,"380ms","steer: rerun flaky cell"]],
+  bubbles:[
+   ["user","the scheduler race fired again overnight — two workers grabbed the same tick.","12:02"],
+   ["agent","Reproduced under sim load: the tick lock is released before the queue drain finishes, so a second worker can claim the same tick. Patch in progress.","12:02"],
+   ["user","is the patch safe to ship before the queue changes land?","12:04"],
+   ["agent","Yes — it only tightens the lock scope, no queue semantics touched. Regression cell queued so the fix is pinned by a test either way.","12:06"],
+  ]},
+ {id:"sess-b7e2", name:"composer chip audit", project:"meept", state:"ok", msgs:18, last:"1h", review:true, origin:"human",
+  created:"2026-12-23", tokens:"54.1k",
+  tasks:[["inventory composer chips","done"],["flag dead chips","done"],["write owner summary","queued"]],
+  plans:[["composer-audit plan","2/3 leaves complete",67]],
+  trace:[["11:20:05","turn/user",MODEL,"365ms","audit brief"],["11:21:44","dispatch/worker",MODEL,"2.1s","chip inventory pass"]],
+  bubbles:[
+   ["user","audit the composer chips — half of them look decorative.","11:20"],
+   ["agent","Steer and tts are wired; verbose toggles a flag nothing reads yet. Flagged it dead unless the trace verbosity work picks it up. Summary queued.","11:21"],
+  ]},
+ {id:"sess-c3d9", name:"TUI debug loop", project:"meept", state:"error", msgs:7, last:"26m", review:false, origin:"human",
+  created:"2026-12-24", tokens:"12.6k",
+  tasks:[["capture failing frame","done"],["bisect render path","failed"],["attach inspector","queued"]],
+  plans:[],
+  trace:[["13:40:12","turn/user",MODEL,"402ms","frame capture"],["13:41:03","dispatch/worker",MODEL,"-","bisect aborted: renderer crashed"]],
+  bubbles:[
+   ["user","the TUI drops frames when the bus relay is mid-flush.","13:40"],
+   ["agent","Captured the failing frame. The bisect leaf failed — renderer segfaults before the probe attaches — so I've queued the inspector route instead. This needs your call on which path to fund.","13:41"],
+  ]},
+ {id:"sess-d8f1", name:"rewrite bus relay", project:"meept", state:"ok", msgs:63, last:"3h", review:false, origin:"agent",
+  created:"2026-12-20", tokens:"410.9k",
+  tasks:[["spec relay contract","done"],["rewrite flush path","done"],["backfill relay tests","done"],["cut over daemon","queued"]],
+  plans:[["bus-relay rewrite plan","3/4 leaves complete",75],["relay perf budget","2/2 leaves complete",100]],
+  trace:[["09:12:30","turn/plan-leaf",MODEL,"520ms","flush contract review"],["09:14:02","dispatch/worker",MODEL,"3.4s","rewrite batch"],["09:18:55","turn/agent",MODEL,"445ms","cutover checklist drafted"]],
+  bubbles:[
+   ["agent","Relay rewrite is at 3/4 leaves. Flush path is rewritten and the backfilled tests are green; only the daemon cutover remains, held for the low-traffic window.","09:18"],
+   ["user","hold cutover until the scheduler race fix lands.","09:19"],
+  ]},
+ {id:"sess-e5a7", name:"emoji classifier v2", project:"meept", state:"running", msgs:11, last:"12m", review:false, origin:"voice",
+  created:"2026-12-25", tokens:"22.9k",
+  tasks:[["label v2 corpus","done"],["train classifier","running"],["A/B against v1","queued"]],
+  plans:[["classifier-v2 plan","1/3 leaves complete",33]],
+  trace:[["14:02:18","voice/ingest",MODEL,"1.2s","transcribed brief"],["14:03:40","dispatch/worker",MODEL,"6.8s","training run 2 of 3"]],
+  bubbles:[
+   ["agent","Training run 2 of 3 is live. v1 precision was 0.81; early v2 numbers look near 0.88 on the held-out slice.","14:03"],
+  ]},
+ {id:"sess-f9b3", name:"ohio polling model", project:"strategist-usa", state:"ok", msgs:34, last:"5h", review:true, origin:"agent",
+  created:"2026-12-19", tokens:"340.6k",
+  tasks:[["ingest newest polls","done"],["refit county weights","done"],["flag outlier pollsters","done"],["write briefing","queued"]],
+  plans:[["ohio-refit plan","3/4 leaves complete",75]],
+  trace:[["08:30:11","ingest/polls",MODEL,"4.6s","17 pollsters"],["08:33:20","turn/plan-leaf",MODEL,"510ms","weight refit rubric"],["08:40:04","turn/agent",MODEL,"395ms","outlier flags raised"]],
+  bubbles:[
+   ["agent","Refit complete. Two pollsters flagged as outliers (both house-effect shifts, not fraud signals). Briefing queued for review — flagged needs-review because the weighting change is material.","08:40"],
+  ]},
+ {id:"sess-g2c8", name:"donor email draft", project:"strategist-usa", state:"ok", msgs:9, last:"2d", review:false, origin:"human",
+  created:"2026-12-23", tokens:"8.2k",
+  tasks:[["draft v1","done"],["tone pass","done"],["merge into doc","queued"]],
+  plans:[],
+  trace:[["16:05:33","turn/user",MODEL,"355ms","draft brief"],["16:08:12","turn/agent",MODEL,"480ms","v1 with tone pass"]],
+  bubbles:[
+   ["user","draft the year-end donor email — warm, not groveling.","16:05"],
+   ["agent","V1 drafted with a tone pass: three short paragraphs, one concrete number, no apology framing. Queued the merge into the shared doc.","16:08"],
+  ]},
+ {id:"sess-h6d4", name:"debate transcript pass", project:"strategist-usa", state:"running", msgs:22, last:"48m", review:false, origin:"agent",
+  created:"2026-12-21", tokens:"188.3k",
+  tasks:[["split transcript by speaker","done"],["extract claims","running"],["cross-check against record","queued"]],
+  plans:[["transcript-pass plan","1/3 leaves complete",33]],
+  trace:[["12:55:40","ingest/transcript",MODEL,"2.8s","94-minute debate"],["12:58:19","dispatch/worker",MODEL,"5.1s","claim extraction batch 2/5"]],
+  bubbles:[
+   ["agent","Speaker split done; claim extraction is on batch 2 of 5. Cross-check against the voting record starts once extraction drains.","12:58"],
+  ]},
+ {id:"sess-i7e5", name:"longmemeval scorer", project:"longmemeval", state:"ok", msgs:51, last:"1d", review:false, origin:"agent",
+  created:"2026-12-18", tokens:"292.7k",
+  tasks:[["define scoring rubric","done"],["implement scorer","done"],["calibrate on seed set","done"],["freeze v1","done"]],
+  plans:[["scorer-v1 plan","4/4 leaves complete",100]],
+  trace:[["10:02:00","turn/plan-leaf",MODEL,"430ms","rubric review"],["10:05:26","dispatch/worker",MODEL,"4.2s","scorer implementation"],["10:11:48","turn/agent",MODEL,"405ms","v1 frozen"]],
+  bubbles:[
+   ["agent","Scorer v1 is frozen: 4/4 leaves, calibrated on the seed set with kappa 0.74 against human labels.","10:11"],
+   ["user","good. keep it frozen until the flashnext replay mess is sorted.","10:12"],
+  ]},
+ {id:"sess-j4f2", name:"flashnext replay", project:"longmemeval", state:"error", msgs:4, last:"3d", review:true, origin:"human",
+  created:"2026-12-22", tokens:"9.4k",
+  tasks:[["replay session-3","failed"],["diff KV packs","queued"],["report drift","queued"]],
+  plans:[["replay-drift plan","0/3 leaves complete",0]],
+  trace:[["15:44:02","eval/replay",MODEL,"-","replay diverged at turn 41"],["15:45:30","turn/escalate",MODEL,"380ms","needs review: nondeterministic KV"]],
+  bubbles:[
+   ["user","replay of session-3 diverged again — same place?","15:44"],
+   ["agent","Same place, turn 41, and the KV pack hash differs from the recorded run. Looks nondeterministic rather than a scorer bug; flagged needs-review since it invalidates the drift plan's baseline.","15:45"],
+  ]},
+ {id:"sess-k8g6", name:"kv pack bench", project:"longmemeval", state:"ok", msgs:28, last:"6h", review:false, origin:"agent",
+  created:"2026-12-20", tokens:"120.5k",
+  tasks:[["bench 2-tier packs","done"],["compare vs packed baseline","done"],["write up deltas","done"]],
+  plans:[["kv-bench plan","3/3 leaves complete",100]],
+  trace:[["11:30:15","bench/run",MODEL,"18.2s","6 pack configs"],["11:52:41","turn/agent",MODEL,"460ms","delta writeup"]],
+  bubbles:[
+   ["agent","Bench done: two-tier KV holds quality within 0.4% of packed baseline while cutting memory 38%. Writeup is in the plan's final leaf.","11:52"],
+  ]},
+ {id:"sess-l1h9", name:"eval harness docs", project:"longmemeval", state:"ok", msgs:5, last:"4d", review:false, origin:"human",
+  created:"2026-12-21", tokens:"6.8k",
+  tasks:[["outline docs","done"],["draft runner section","queued"]],
+  plans:[],
+  trace:[["09:20:44","turn/user",MODEL,"350ms","docs outline"],["09:24:02","turn/agent",MODEL,"410ms","outline + draft start"]],
+  bubbles:[
+   ["user","outline the eval harness docs, start with the runner.","09:20"],
+   ["agent","Outlined five sections; runner draft started. Held the rest until the scorer and replay work settle so the docs don't drift.","09:24"],
+  ]},
+ {id:"sess-m5j3", name:"grocery list triage", project:null, state:"ok", msgs:2, last:"35m", review:false, origin:"human",
+  created:"2026-12-26", tokens:"1.1k",
+  tasks:[["merge overlapping items","done"]],
+  plans:[],
+  trace:[["17:02:10","turn/user",MODEL,"340ms","list dump"],["17:02:38","turn/agent",MODEL,"330ms","merged list"]],
+  bubbles:[
+   ["user","merge the three grocery lists in my paste, dedupe.","17:02"],
+   ["agent","Merged: 41 unique items, 9 dupes removed, grouped by aisle. No project — this stays unbound.","17:02"],
+  ]},
+ {id:"sess-n9k7", name:"scratch napkin ideas", project:null, state:"ok", msgs:12, last:"2d", review:false, origin:"voice",
+  created:"2026-12-23", tokens:"3.4k",
+  tasks:[["transcribe voice notes","done"],["tag by theme","queued"]],
+  plans:[],
+  trace:[["20:11:52","voice/ingest",MODEL,"1.8s","4 voice notes"],["20:14:07","turn/agent",MODEL,"370ms","theme tags"]],
+  bubbles:[
+   ["agent","Transcribed your four voice notes and tagged them: two on the session-UI consolidation, one on eval infra, one personal. Untagged details stay in this session.","20:14"],
+  ]},
+];
+const PROJECTS = [
+  {name:"meept", path:"~/git/meept"},
+  {name:"strategist-usa", path:"~/git/strategist-usa"},
+  {name:"longmemeval", path:"~/data/longmemeval"},
+];
+const RECENT = ["meept","longmemeval"];
+const ORIGIN_LABEL = {human:"human", agent:"agent", voice:"voice"};
+const STATE_LABEL = {ok:"idle", running:"running", error:"error"};
+let sessions = SESSIONS.map(s => Object.assign({}, s, {archived:false}));
+let activeId = "sess-a41f";
+let originF = "all";
+let collapsedGroups = new Set();
+let dlgTab = "overview", dlgSession = null;
+let ctxRow = null;
+let modalOpen = false, mHl = 0;
+
+/* ================= helpers ================= */
+const $ = sel => document.querySelector(sel);
+const byId = id => sessions.find(s => s.id === id);
+const projByName = n => PROJECTS.find(p => p.name === n);
+function esc(t){ const d=document.createElement("div"); d.textContent=t; return d.innerHTML; }
+function projCount(n){ return sessions.filter(s => s.project === n).length; }
+function toast(msg, ms=2200){
+  const t=document.createElement("div"); t.className="toast"; t.textContent=msg;
+  $("#toasts").appendChild(t); setTimeout(()=>t.remove(), ms);
+}
+
+/* ================= filtering / grouping ================= */
+function visible(s){
+  if(s.archived) return originF==="all";
+  if(originF!=="all" && s.origin!==originF) return false;
+  return true;
+}
+function render(){
+  const list=$("#sesslist"); list.innerHTML="";
+  const groups=[["meept",[]],["strategist-usa",[]],["longmemeval",[]],["unbound",[]],["archived",[]]];
+  for(const s of sessions){ if(!visible(s)) continue;
+    const g = s.archived ? "archived" : (projByName(s.project) ? s.project : "unbound");
+    groups.find(x=>x[0]===g)[1].push(s);
+  }
+  let shown=0;
+  for(const [g,rows] of groups){
+    if(!rows.length) continue;
+    shown += rows.length;
+    const closed = collapsedGroups.has(g);
+    const h=document.createElement("div");
+    h.className="grp-head"+(closed?" closed":"");
+    h.innerHTML=`<span class="tri">&#9662;</span><span>${g}</span><span class="n">${rows.length}</span>`;
+    h.onclick=()=>{ closed ? collapsedGroups.delete(g) : collapsedGroups.add(g); render(); };
+    list.appendChild(h);
+    if(closed) continue;
+    for(const s of rows) list.appendChild(rowEl(s));
+  }
+  const live = sessions.filter(s=>!s.archived).length;
+  $("#countbadge").textContent = shown+" / "+live+" sessions";
+  $("#rail-badge").textContent = live;
+}
+
+/* ================= rows ================= */
+function rowEl(s){
+  const r=document.createElement("div");
+  r.className="row"+(s.id===activeId?" sel":"")+(s.archived?" archived":"");
+  r.dataset.id=s.id;
+  r.innerHTML=
+    `<div class="l1">
+       <span class="dot ${s.state}${s.state==="running"?" pulse":""}"></span>
+       <span class="nm">${esc(s.name)}</span>
+       ${s.review?'<span class="flag">review</span>':""}
+       <span class="i-btn" title="Session detail">i</span>
+     </div>
+     <div class="l2"><span class="orig">${ORIGIN_LABEL[s.origin]}</span><span>${s.msgs} msgs &middot; ${s.last}</span></div>`;
+  r.addEventListener("click", e=>{ if(e.target.classList.contains("i-btn")) return; select(s.id); });
+  r.querySelector(".i-btn").addEventListener("click", e=>{ e.stopPropagation(); openDetail(s.id); });
+  r.addEventListener("contextmenu", e=>{ e.preventDefault(); openCtx(e, s.id); });
+  return r;
+}
+
+/* ================= selection -> chat ================= */
+function select(id){
+  activeId=id;
+  document.querySelectorAll(".row").forEach(r=>r.classList.toggle("sel", r.dataset.id===id));
+  const s=byId(id);
+  $("#chtitle").textContent=s.name;
+  const pj = projByName(s.project);
+  $("#ch-proj").textContent = pj ? pj.name : "unbound";
+  $("#ch-proj").className = "chip " + (pj ? "proj" : "unbound");
+  $("#ch-orig").textContent="origin: "+ORIGIN_LABEL[s.origin];
+  $("#ch-orig").className="chip origin-"+s.origin;
+  $("#ch-meta").textContent=s.msgs+" msgs \u00b7 "+s.last+" \u00b7 "+s.id;
+  $("#ch-dot").className="dot "+s.state+(s.state==="running"?" pulse":"");
+  $("#chstate").textContent=STATE_LABEL[s.state];
+  $("#chstate").style.color = s.state==="error" ? "var(--err)" : s.state==="running" ? "var(--run)" : "var(--muted)";
+  renderMsgs(s);
+  if($("#backdrop").classList.contains("open")) renderDlg();
+}
+function renderMsgs(s){
+  const m=$("#msgs"); m.innerHTML="";
+  if(!s.bubbles || !s.bubbles.length){
+    const e=document.createElement("div"); e.id="emptymsg";
+    e.innerHTML=`<div class="big">new session — no messages yet</div>
+      <div class="mono" style="font-size:10.5px;margin-top:4px;">${esc(s.id)}${s.project?" \u00b7 bound to "+esc(s.project):" \u00b7 unbound"}</div>
+      <div style="margin-top:8px;">say something below to start the session.</div>`;
+    m.appendChild(e);
+    return;
+  }
+  for(const [who,txt,ts] of s.bubbles){
+    const b=document.createElement("div");
+    b.className="bub "+who;
+    b.innerHTML=`<div class="who">${who==="user"?"you":"agent"}</div>${esc(txt)}${ts?`<div class="meta">${ts}</div>`:""}`;
+    m.appendChild(b);
+  }
+  m.scrollTop=m.scrollHeight;
+}
+
+/* ================= NEW-SESSION MODAL ================= */
+const ICON_FOLDER = '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>';
+const ICON_NONE = '<svg viewBox="0 0 24 24" style="width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg>';
+
+function modalEntries(){
+  const q = $("#pm-search").value.trim().toLowerCase();
+  const match = p => !q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q);
+  const noneMatch = !q || ("no project unbound none scratch".includes(q) || "no project".includes(q));
+  const entries=[];
+  const recent = RECENT.map(projByName).filter(match);
+  if(recent.length){ entries.push({sec:"recent", starred:true}); recent.forEach(p=>entries.push({type:"proj", p, recent:true})); }
+  const all = PROJECTS.filter(match);
+  if(all.length){ entries.push({sec:"all projects"}); all.forEach(p=>entries.push({type:"proj", p})); }
+  if(noneMatch){ entries.push({sec:"other"}); entries.push({type:"none"}); }
+  return entries;
+}
+function renderModal(){
+  const list=$("#plist"); list.innerHTML="";
+  const entries=modalEntries();
+  const pickables = entries.filter(e=>e.type);
+  if(mHl >= pickables.length) mHl = Math.max(0, pickables.length-1);
+  let pi=-1;
+  if(!pickables.length){
+    const d=document.createElement("div"); d.className="p-empty"; d.textContent="no projects match";
+    list.appendChild(d); return;
+  }
+  for(const e of entries){
+    if(e.sec){
+      const h=document.createElement("div"); h.className="p-sec";
+      h.innerHTML=(e.starred?'<span class="star">&#9733;</span>':"")+`<span>${e.sec}</span>`;
+      list.appendChild(h); continue;
+    }
+    pi++;
+    const hl = pi===mHl;
+    if(e.type==="proj"){
+      const p=e.p;
+      const d=document.createElement("div");
+      d.className="p-entry"+(hl?" hl":"");
+      d.dataset.proj=p.name;
+      d.innerHTML=`<span class="ic">${ICON_FOLDER}</span>
+        <span class="mid"><span class="pn">${esc(p.name)}${e.recent?'<span class="recent-tag">recent</span>':""}</span>
+        <span class="pp mono">${esc(p.path)}</span></span>
+        <span class="cnt mono">${projCount(p.name)} sessions</span>`;
+      d.addEventListener("click", ()=>pickProject(p.name));
+      d.addEventListener("mousemove", ()=>{ if(mHl!==pi){ mHl=pi; renderModal(); } });
+      list.appendChild(d);
+    } else {
+      const d=document.createElement("div");
+      d.className="p-none"+(hl?" hl":"");
+      d.dataset.none="1";
+      d.innerHTML=`<span class="ic">${ICON_NONE}</span>
+        <span><span class="pn">no project</span>
+        <div class="pp">unbound scratch session — nothing to tie it to</div></span>`;
+      d.addEventListener("click", ()=>pickProject(null));
+      d.addEventListener("mousemove", ()=>{ if(mHl!==pi){ mHl=pi; renderModal(); } });
+      list.appendChild(d);
+    }
+  }
+}
+function openModal(){
+  modalOpen=true; mHl=0;
+  $("#pm-search").value="";
+  renderModal();
+  $("#scrim").classList.add("open");
+  $("#pm-search").focus();
+}
+function closeModal(){
+  modalOpen=false;
+  $("#scrim").classList.remove("open");
+  $("#pm-search").value="";
+}
+function pickProject(name){
+  closeModal();
+  createSession(name);
+}
+function createSession(project){
+  const id="sess-"+Math.random().toString(16).slice(2,6);
+  const s={id, name:"untitled session", project:project||null, state:"ok", msgs:0, last:"now",
+    review:false, origin:"human", created:"2026-12-26", tokens:"0",
+    tasks:[], plans:[], trace:[], bubbles:[], archived:false};
+  sessions.unshift(s);
+  render();
+  select(id);
+  toast("session "+id+" created \u00b7 "+(project?("bound to "+project):"unbound"));
+}
+$("#newbtn").addEventListener("click", openModal);
+$("#pm-close").addEventListener("click", closeModal);
+$("#scrim").addEventListener("mousedown", e=>{ if(e.target.id==="scrim") closeModal(); });
+$("#pm-search").addEventListener("input", ()=>{ mHl=0; renderModal(); });
+$("#pm-search").addEventListener("keydown", e=>{
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();
+    const n=modalEntries().filter(x=>x.type).length;
+    if(!n) return;
+    mHl=(mHl+(e.key==="ArrowDown"?1:-1)+n)%n;
+    renderModal();
+    const el=$("#plist .hl");
+    if(el) el.scrollIntoView({block:"nearest"});
+  } else if(e.key==="Enter"){
+    e.preventDefault();
+    const pick=modalEntries().filter(x=>x.type)[mHl];
+    if(!pick) return;
+    pickProject(pick.type==="none" ? null : pick.p.name);
+  } else if(e.key==="Escape"){
+    closeModal();
+  }
+});
+
+/* ================= context menu ================= */
+function openCtx(e, id){
+  ctxRow=id; const s=byId(id);
+  const m=$("#ctxmenu");
+  m.innerHTML =
+    `<div class="ctx-it" data-a="detail">Open detail<span class="key">i</span></div>
+     <div class="ctx-it" data-a="rename">Rename&#8230;<span class="key">F2</span></div>
+     <div class="ctx-it" data-a="archive">${s.archived?"Unarchive":"Archive"}<span class="key">A</span></div>
+     <div class="ctx-sep"></div>
+     <div class="ctx-it" data-a="copy">Copy id<span class="key">&#8984;C</span></div>
+     <div class="ctx-it danger" data-a="delete">Delete&#8230;<span class="key">&#9000;</span></div>`;
+  m.style.left=Math.min(e.clientX, innerWidth-176)+"px";
+  m.style.top =Math.min(e.clientY, innerHeight-190)+"px";
+  m.classList.add("open");
+}
+function closeCtx(){ $("#ctxmenu").classList.remove("open"); }
+$("#ctxmenu").addEventListener("click", e=>{
+  const it=e.target.closest(".ctx-it"); if(!it||!ctxRow) return;
+  const a=it.dataset.a, s=byId(ctxRow);
+  closeCtx();
+  if(a==="detail") openDetail(s.id);
+  if(a==="rename") miniRename(s);
+  if(a==="archive"){ s.archived=!s.archived; render(); toast(s.archived?"Archived \u201c"+s.name+"\u201d":"Unarchived \u201c"+s.name+"\u201d"); }
+  if(a==="copy"){
+    try{ navigator.clipboard.writeText(s.id); }catch(_){}
+    toast("Copied "+s.id);
+  }
+  if(a==="delete") miniDelete(s);
+});
+document.addEventListener("click", e=>{ if(!e.target.closest("#ctxmenu")) closeCtx(); });
+document.addEventListener("contextmenu", e=>{ if(!e.target.closest(".row")) closeCtx(); });
+
+/* ================= mini modal: rename / delete ================= */
+let miniAction=null, miniTarget=null;
+function miniRename(s){
+  miniAction="rename"; miniTarget=s;
+  $("#mini-title").textContent="Rename session";
+  $("#mini-msg").style.display="none";
+  const inp=$("#mini-input"); inp.style.display="block"; inp.value=s.name;
+  $("#mini-ok").textContent="Rename"; $("#mini-ok").className="pri";
+  $("#mini").classList.add("open"); inp.focus(); inp.select();
+}
+function miniDelete(s){
+  miniAction="delete"; miniTarget=s;
+  $("#mini-title").textContent="Delete session?";
+  $("#mini-input").style.display="none";
+  $("#mini-msg").style.display="block";
+  $("#mini-msg").textContent="\u201c"+s.name+"\u201d ("+s.id+") will be removed from the list. (Mockup: the row is removed from the DOM only.)";
+  $("#mini-ok").textContent="Delete"; $("#mini-ok").className="dang";
+  $("#mini").classList.add("open");
+}
+function miniClose(){ $("#mini").classList.remove("open"); miniAction=null; miniTarget=null; }
+$("#mini-cancel").onclick=miniClose;
+$("#mini-ok").onclick=()=>{
+  if(miniAction==="rename"){
+    const v=$("#mini-input").value.trim(); if(v){
+      miniTarget.name=v;
+      const r=document.querySelector(`.row[data-id="${miniTarget.id}"] .nm`);
+      if(r) r.textContent=v;
+      if(miniTarget.id===activeId) $("#chtitle").textContent=v;
+      $("#dlg-title").textContent=v;
+      toast("Renamed to \u201c"+v+"\u201d");
+    }
+  }
+  if(miniAction==="delete"){
+    const wasActive=miniTarget.id===activeId;
+    sessions=sessions.filter(x=>x.id!==miniTarget.id);
+    if(wasActive && sessions.length) select(sessions.find(x=>!x.archived).id);
+    render(); toast("Deleted "+miniTarget.id);
+  }
+  miniClose();
+};
+$("#mini-input").addEventListener("keydown", e=>{ if(e.key==="Enter") $("#mini-ok").click(); });
+$("#mini").addEventListener("mousedown", e=>{ if(e.target.id==="mini") miniClose(); });
+
+/* ================= detail overlay ================= */
+function openDetail(id){ dlgSession=id; dlgTab="overview"; $("#backdrop").classList.add("open"); renderDlg(); }
+function renderDlg(){
+  const s=byId(dlgSession); if(!s) return;
+  $("#dlg-title").textContent=s.name;
+  $("#dlg-id").textContent=s.id;
+  $("#dlg-dot").className="dot "+s.state;
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.dataset.t===dlgTab));
+  const b=$("#dlg-body");
+  const pj=projByName(s.project);
+  if(dlgTab==="overview"){
+    b.innerHTML =
+      `<div class="kv">
+        <span class="k">created</span><span class="v mono">${s.created}</span>
+        <span class="k">id</span><span class="v mono">${s.id}</span>
+        <span class="k">project</span><span class="v">${esc(pj ? pj.name+" \u00b7 "+pj.path : "unbound")}</span>
+        <span class="k">origin</span><span class="v">${ORIGIN_LABEL[s.origin]}</span>
+        <span class="k">model</span><span class="v mono">${MODEL}</span>
+        <span class="k">token cost</span><span class="v mono">${s.tokens}</span>
+        <span class="k">last active</span><span class="v">${esc(s.last)} ago</span>
+        <span class="k">run state</span><span class="v">${STATE_LABEL[s.state]}</span>
+        <span class="k">needs review</span><span class="v">${s.review?"yes — pending changes/claims":"no"}</span>
+      </div>
+      <div class="sec-h">tasks (${s.tasks.length})</div>
+      ${s.tasks.length ? s.tasks.map(tchip).join("") : '<div style="color:var(--faint);font-size:11.5px;">no tasks for this session</div>'}
+      <div class="sec-h">plans (${s.plans.length})</div>
+      ${s.plans.length ? s.plans.map(pitem).join("") : '<div style="color:var(--faint);font-size:11.5px;">no plans sourced from this session</div>'}`;
+  } else if(dlgTab==="tasks"){
+    b.innerHTML = s.tasks.length
+      ? `<div class="sec-h" style="margin-top:0;">session-scoped tasks — ${s.tasks.filter(t=>t[1]==="done").length}/${s.tasks.length} done</div>` + s.tasks.map(t=>tchip(t)).join("")
+      : '<div style="color:var(--faint);font-size:11.5px;">no tasks for this session</div>';
+  } else if(dlgTab==="plans"){
+    b.innerHTML = s.plans.length
+      ? s.plans.map(pitem).join("")
+      : '<div style="color:var(--faint);font-size:11.5px;">no plans sourced from this session</div>';
+  } else {
+    b.innerHTML = `<div class="sec-h" style="margin-top:0;">dispatch trace — route / model / latency</div>` +
+      (s.trace.length
+        ? s.trace.map(t=>`<div class="trline mono"><span class="ts">${t[0]}</span><span class="route">${t[1]}</span><span class="mdl">${t[2]}</span><span class="lat">${t[3]}</span><span class="why">${esc(t[4])}</span></div>`).join("")
+        : '<div style="color:var(--faint);font-size:11.5px;">no dispatches yet</div>');
+  }
+}
+function tchip(t){
+  return `<div class="titem"><span class="tchip ${t[1]}">${t[1]}</span><span class="tn">${esc(t[0])}</span></div>`;
+}
+function pitem(p){
+  return `<div class="planitem"><div class="pn">${esc(p[0])}</div><div class="pd">${esc(p[1])}</div><div class="ps"><i style="width:${p[2]}%"></i></div></div>`;
+}
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click", ()=>{ dlgTab=t.dataset.t; renderDlg(); }));
+$("#dlg-close").onclick=()=>$("#backdrop").classList.remove("open");
+$("#backdrop").addEventListener("mousedown", e=>{ if(e.target.id==="backdrop") $("#backdrop").classList.remove("open"); });
+$("#info-open").onclick=()=>openDetail(activeId);
+
+/* ================= filters / collapse / misc ================= */
+$("#originsel").addEventListener("change", e=>{ originF=e.target.value; render(); });
+$("#collapse-btn").onclick=()=>{ document.body.classList.add("collapsed"); };
+$("#colstrip").onclick=()=>{ document.body.classList.remove("collapsed"); };
+$("#send").onclick=send; $("#chatin").addEventListener("keydown", e=>{ if(e.key==="Enter") send(); });
+function send(){
+  const v=$("#chatin").value.trim(); if(!v) return;
+  const s=byId(activeId);
+  if($("#emptymsg")) $("#emptymsg").remove();
+  const b1=document.createElement("div"); b1.className="bub user";
+  b1.innerHTML=`<div class="who">you</div>${esc(v)}<div class="meta">now</div>`;
+  $("#msgs").appendChild(b1);
+  const b2=document.createElement("div"); b2.className="bub agent";
+  b2.innerHTML=`<div class="who">agent</div>Mockup echo — \u201c${esc(v)}\u201d noted on <span class="mono">${s.id}</span>. No daemon attached in this sketch.<div class="meta">now</div>`;
+  $("#msgs").appendChild(b2);
+  $("#msgs").scrollTop=$("#msgs").scrollHeight;
+  $("#chatin").value="";
+}
+document.querySelectorAll(".modechip").forEach(c=>c.addEventListener("click", ()=>{
+  c.classList.toggle("on");
+  toast(c.dataset.m+" mode "+(c.classList.contains("on")?"on":"off"));
+}));
+document.querySelectorAll(".rail-item").forEach(r=>r.addEventListener("click", ()=>{
+  if(r.dataset.sec!=="sessions") toast("Rail section \u201c"+r.dataset.sec+"\u201d — out of scope for this variant sketch");
+}));
+document.addEventListener("keydown", e=>{
+  if(e.key==="Escape"){
+    if(modalOpen) closeModal();
+    else if($("#mini").classList.contains("open")) miniClose();
+    else if($("#backdrop").classList.contains("open")) $("#backdrop").classList.remove("open");
+    else closeCtx();
+  }
+});
+
+/* ================= boot ================= */
+render();
+select(activeId);
+</script>
+</body>
+</html>

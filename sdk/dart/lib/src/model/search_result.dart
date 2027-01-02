@@ -16,6 +16,7 @@ part 'search_result.g.dart';
 /// * [title] 
 /// * [snippet] 
 /// * [relevance] 
+/// * [sessionId] - SessionID is set for \"message\" results so clients can navigate to
 @BuiltValue()
 abstract class SearchResult implements Built<SearchResult, SearchResultBuilder> {
   @BuiltValueField(wireName: r'type')
@@ -32,6 +33,10 @@ abstract class SearchResult implements Built<SearchResult, SearchResultBuilder> 
 
   @BuiltValueField(wireName: r'relevance')
   num get relevance;
+
+  /// SessionID is set for \"message\" results so clients can navigate to
+  @BuiltValueField(wireName: r'session_id')
+  String? get sessionId;
 
   SearchResult._();
 
@@ -81,6 +86,13 @@ class _$SearchResultSerializer implements PrimitiveSerializer<SearchResult> {
       object.relevance,
       specifiedType: const FullType(num),
     );
+    if (object.sessionId != null) {
+      yield r'session_id';
+      yield serializers.serialize(
+        object.sessionId,
+        specifiedType: const FullType(String),
+      );
+    }
   }
 
   @override
@@ -138,6 +150,13 @@ class _$SearchResultSerializer implements PrimitiveSerializer<SearchResult> {
             specifiedType: const FullType(num),
           ) as num;
           result.relevance = valueDes;
+          break;
+        case r'session_id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.sessionId = valueDes;
           break;
         default:
           unhandled.add(key);

@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:built_collection/built_collection.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -12,18 +13,27 @@ part 'chat_request.g.dart';
 ///
 /// Properties:
 /// * [message] 
+/// * [parts] 
 /// * [conversationId] 
 /// * [agentId] 
+/// * [model] - Model optionally names the model that serves THIS turn: a
 @BuiltValue()
 abstract class ChatRequest implements Built<ChatRequest, ChatRequestBuilder> {
   @BuiltValueField(wireName: r'message')
   String get message;
+
+  @BuiltValueField(wireName: r'parts')
+  BuiltList<String>? get parts;
 
   @BuiltValueField(wireName: r'conversation_id')
   String get conversationId;
 
   @BuiltValueField(wireName: r'agent_id')
   String? get agentId;
+
+  /// Model optionally names the model that serves THIS turn: a
+  @BuiltValueField(wireName: r'model')
+  String? get model;
 
   ChatRequest._();
 
@@ -53,6 +63,13 @@ class _$ChatRequestSerializer implements PrimitiveSerializer<ChatRequest> {
       object.message,
       specifiedType: const FullType(String),
     );
+    if (object.parts != null) {
+      yield r'parts';
+      yield serializers.serialize(
+        object.parts,
+        specifiedType: const FullType.nullable(BuiltList, [FullType(String)]),
+      );
+    }
     yield r'conversation_id';
     yield serializers.serialize(
       object.conversationId,
@@ -62,6 +79,13 @@ class _$ChatRequestSerializer implements PrimitiveSerializer<ChatRequest> {
       yield r'agent_id';
       yield serializers.serialize(
         object.agentId,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.model != null) {
+      yield r'model';
+      yield serializers.serialize(
+        object.model,
         specifiedType: const FullType(String),
       );
     }
@@ -95,6 +119,14 @@ class _$ChatRequestSerializer implements PrimitiveSerializer<ChatRequest> {
           ) as String;
           result.message = valueDes;
           break;
+        case r'parts':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(BuiltList, [FullType(String)]),
+          ) as BuiltList<String>?;
+          if (valueDes == null) continue;
+          result.parts.replace(valueDes);
+          break;
         case r'conversation_id':
           final valueDes = serializers.deserialize(
             value,
@@ -108,6 +140,13 @@ class _$ChatRequestSerializer implements PrimitiveSerializer<ChatRequest> {
             specifiedType: const FullType(String),
           ) as String;
           result.agentId = valueDes;
+          break;
+        case r'model':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.model = valueDes;
           break;
         default:
           unhandled.add(key);

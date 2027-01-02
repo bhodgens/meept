@@ -105,28 +105,23 @@ class UIFieldDefBuilder implements Builder<UIFieldDef, UIFieldDefBuilder> {
 
   bool? _required_;
   bool? get required_ => _$this._required_;
-  set required_(bool? required_) =>
-      _$this._required_ = required_;
+  set required_(bool? required_) => _$this._required_ = required_;
 
   JsonObject? _default_;
   JsonObject? get default_ => _$this._default_;
-  set default_(JsonObject? default_) =>
-      _$this._default_ = default_;
+  set default_(JsonObject? default_) => _$this._default_ = default_;
 
   String? _options;
   String? get options => _$this._options;
-  set options(String? options) =>
-      _$this._options = options;
+  set options(String? options) => _$this._options = options;
 
   String? _placeholder;
   String? get placeholder => _$this._placeholder;
-  set placeholder(String? placeholder) =>
-      _$this._placeholder = placeholder;
+  set placeholder(String? placeholder) => _$this._placeholder = placeholder;
 
   String? _help;
   String? get help => _$this._help;
-  set help(String? help) =>
-      _$this._help = help;
+  set help(String? help) => _$this._help = help;
 
   UIFieldDefBuilder() {
     UIFieldDef._defaults(this);

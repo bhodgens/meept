@@ -80,23 +80,19 @@ class AgentJobConfigBuilder
 
   String? _context;
   String? get context => _$this._context;
-  set context(String? context) =>
-      _$this._context = context;
+  set context(String? context) => _$this._context = context;
 
   String? _model;
   String? get model => _$this._model;
-  set model(String? model) =>
-      _$this._model = model;
+  set model(String? model) => _$this._model = model;
 
   int? _maxTokens;
   int? get maxTokens => _$this._maxTokens;
-  set maxTokens(int? maxTokens) =>
-      _$this._maxTokens = maxTokens;
+  set maxTokens(int? maxTokens) => _$this._maxTokens = maxTokens;
 
   num? _temperature;
   num? get temperature => _$this._temperature;
-  set temperature(num? temperature) =>
-      _$this._temperature = temperature;
+  set temperature(num? temperature) => _$this._temperature = temperature;
 
   AgentJobConfigBuilder() {
     AgentJobConfig._defaults(this);

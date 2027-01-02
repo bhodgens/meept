@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>plans -> projects overview: mockup index</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,sans-serif; background:#000;
+    background-image:radial-gradient(ellipse 80% 60% at 70% 10%, rgba(255,255,255,0.03), transparent);
+    color:#e8e8ec; padding:40px; max-width:1100px; margin:0 auto;
+    -webkit-font-smoothing:antialiased; }
+  h1 { color:#ff6600; font-size:26px; margin-bottom:6px; }
+  .sub { color:#8a8a94; font-size:13px; margin-bottom:32px; }
+  .card { display:block; background:#101014; border:1px solid #2a2a32; border-radius:6px;
+    padding:18px 20px; margin-bottom:14px; text-decoration:none; color:inherit;
+    transition:border-color 0.15s; }
+  .card:hover { border-color:#3d3d46; }
+  .card h2 { font-size:16px; color:#ff6600; margin-bottom:4px; }
+  .card .tag { font-size:10px; letter-spacing:1px; color:#8a8a94; text-transform:uppercase;
+    font-family:ui-monospace,monospace; }
+  .card p { font-size:13px; color:#8a8a94; margin-top:6px; line-height:1.5; }
+  .card .dims { margin-top:10px; font-size:12px; font-family:ui-monospace,monospace; color:#55555e; }
+  .card .dims b { color:#e8e8ec; font-weight:600; }
+  .verdict { background:#16161c; border:1px solid #2a2a32; border-left:3px solid #ff6600;
+    border-radius:6px; padding:16px 20px; margin-top:28px; font-size:13px; line-height:1.6; color:#8a8a94; }
+  .verdict b { color:#e8e8ec; }
+  .panes { display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; margin-top:8px; }
+  .panes div { background:#0a0a0d; border:1px solid #2a2a32; border-radius:4px; padding:6px;
+    font-size:10px; color:#8a8a94; text-align:center; font-family:ui-monospace,monospace; }
+</style>
+</head>
+<body>
+<h1>plans -> projects overview</h1>
+<div class="sub">5 interactive mockups of the plans section redesign &middot; fake data, throwaway &middot; open any variant in a browser</div>
+
+<a class="card" href="001-current-faithful/index.html">
+  <span class="tag">baseline &middot; as shipped 2026-12-26</span>
+  <h2>001 - current plans tab (faithful replica)</h2>
+  <p>the live surface: flat plan list (300px) + phase detail + gate cards. no project dimension, no time axis, no cost, no progress %.</p>
+</a>
+
+<a class="card" href="002-three-pane-gantt/index.html">
+  <span class="tag">variant a &middot; 3-pane &middot; gantt-first</span>
+  <h2>002 - projects | gantt | detail</h2>
+  <p>project list pane, togglable gantt (hierarchical / dependency / flat), plan detail pane. the literal reading of the brief.</p>
+</a>
+
+<a class="card" href="003-dropdown-split/index.html">
+  <span class="tag">winner &middot; owner pick 2026-12-26 &middot; 2-pane &middot; dropdown picker</span>
+  <h2>003 - dropdown + split timeline/table</h2>
+  <p>project picker collapses into the top bar; main pane splits gantt (top) and a sortable metrics table (bottom): duration, tokens, cost, % complete per plan. owner ruling: 4th "burn" toggle added (heatmap + burndown from 005) - four modes: hierarchical / dependency / flat / burn.</p>
+</a>
+
+<a class="card" href="004-portfolio-kanban/index.html">
+  <span class="tag">variant c &middot; cross-project &middot; board</span>
+  <h2>004 - portfolio board</h2>
+  <p>all projects at once as columns/lanes with per-project rollups (tokens, cost, %); plan cards carry progress bars. trades the time axis for state-at-a-glance.</p>
+</a>
+
+<a class="card" href="005-heatmap-burndown/index.html">
+  <span class="tag">variant d &middot; time-first &middot; burn-up</span>
+  <h2>005 - heatmap + burndown timeline</h2>
+  <p>one dense timeline per plan with a daily-activity heatmap strip and spend burn-up; progress reads as a burn line against the bar. strongest answer to "where did the time and money go".</p>
+</a>
+
+<div class="verdict">
+  <b>reading order:</b> 001 (what exists) -> 002 (canonical gantt answer) -> 003 (density + dropdown alternative) -> 004/005 (different questions answered).<br>
+  <b>my take:</b> the brief's needs (timeline, duration, tokens/cost, % complete, togglable gantt, per-project) are best served by <b>002 as the rail surface</b>, with 003's metrics table folded in as the flat mode's row set. 004 answers "which project needs attention" better than "how is this plan going" - it is a different tab, not a replacement. 005 is the strongest cost-forensics view but the weakest plan-structure view; its heatmap could live inside 002's detail pane rather than replacing it.
+</div>
+
+<div class="panes">
+  <div>001<br>2-pane<br>list+detail</div>
+  <div>002<br>3-pane<br>gantt-first</div>
+  <div>003<br>2-pane<br>dropdown</div>
+  <div>004<br>board<br>cross-project</div>
+  <div>005<br>2-pane<br>timeline</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>004 - portfolio kanban</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  :root {
+    --bg:#000; --panel:#101014; --panel2:#16161c; --border:#2a2a32;
+    --border-hover:#3d3d46; --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --orange:#ff6600; --green:#00ffaa; --red:#ff4d4d; --bright:#ffcc00;
+  }
+  body {
+    font-family:system-ui, -apple-system, sans-serif;
+    background:#000;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 70% 10%, rgba(255,255,255,0.03), transparent),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 90px);
+    color:var(--text); height:100vh; display:flex; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono { font-family:ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* ---- rail ---- */
+  .rail { width:68px; min-width:68px; background:#0a0a0d; border-right:1px solid var(--border);
+    display:flex; flex-direction:column; align-items:center; padding:10px 0; gap:2px; }
+  .rail .item { width:100%; padding:8px 0 7px; text-align:center; cursor:pointer;
+    color:var(--muted); position:relative; }
+  .rail .item .ic { font-size:16px; line-height:1; }
+  .rail .item .lb { font-size:9px; margin-top:3px; letter-spacing:0.3px; }
+  .rail .item.active { color:var(--orange); }
+  .rail .item.active::before { content:''; position:absolute; left:0; top:6px; bottom:6px;
+    width:3px; background:var(--orange); }
+  .rail .item:hover { color:var(--text); }
+  .rail .key { font-size:8px; color:var(--faint); margin-top:1px; }
+
+  /* ---- project list pane ---- */
+  .projects { width:212px; min-width:212px; border-right:1px solid var(--border);
+    background:rgba(255,255,255,0.01); display:flex; flex-direction:column; }
+  .projects header { padding:14px 14px 8px; }
+  .projects h1 { font-size:16px; font-weight:600; color:var(--orange); }
+  .projects .sub { font-size:10px; color:var(--faint); margin-top:2px; }
+  .plist { flex:1; overflow-y:auto; padding:4px 8px 12px; }
+  .ptile { border:1px solid transparent; border-radius:6px; padding:10px 10px 9px;
+    cursor:pointer; margin-bottom:4px; }
+  .ptile:hover { border-color:var(--border-hover); background:rgba(255,255,255,0.02); }
+  .ptile.sel { border-color:rgba(255,102,0,0.55); background:rgba(255,102,0,0.07); }
+  .ptile .nm { font-size:13px; font-weight:600; }
+  .ptile .meta { font-size:10px; color:var(--muted); margin-top:3px; }
+  .ptile .nums { font-size:10px; color:var(--muted); margin-top:5px;
+    display:flex; justify-content:space-between; }
+  .ptile .nums .cost { color:var(--text); }
+  .pbar { height:4px; border-radius:2px; background:rgba(255,255,255,0.06);
+    margin-top:6px; overflow:hidden; }
+  .pbar > i { display:block; height:100%; border-radius:2px; }
+  .ptile .pct { font-size:9px; color:var(--faint); margin-top:4px; }
+
+  /* ---- state colors ---- */
+  .c-green { color:var(--green); } .c-orange { color:var(--orange); }
+  .c-bright { color:var(--bright); } .c-red { color:var(--red); } .c-muted { color:var(--muted); }
+  .bg-green { background:var(--green); } .bg-orange { background:var(--orange); }
+  .bg-bright { background:var(--bright); } .bg-red { background:var(--red); }
+  .bg-muted { background:var(--muted); }
+
+  /* ---- main pane ---- */
+  .main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .mainhead { border-bottom:1px solid var(--border); padding:12px 16px 10px;
+    background:rgba(255,255,255,0.012); }
+  .mainhead .row1 { display:flex; align-items:baseline; gap:10px; }
+  .mainhead h2 { font-size:18px; font-weight:600; color:var(--orange); }
+  .mainhead .status { font-size:11px; color:var(--muted); }
+  .mainhead .totals { font-size:11px; color:var(--muted); margin-top:4px; }
+  .mainhead .totals b { color:var(--text); font-weight:600; }
+  .mainhead .totals .money { color:var(--green); }
+  .controls { display:flex; align-items:center; gap:10px; margin-top:9px; }
+  .tabs { display:flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+  .tabs button { background:transparent; border:none; color:var(--muted); font-size:11px;
+    padding:5px 11px; cursor:pointer; font-family:inherit; border-right:1px solid var(--border); }
+  .tabs button:last-child { border-right:none; }
+  .tabs button:hover { color:var(--text); background:rgba(255,255,255,0.03); }
+  .tabs button.on { color:var(--orange); background:rgba(255,102,0,0.12); }
+  .chk { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted);
+    cursor:pointer; user-select:none; margin-left:auto; }
+  .chk input { accent-color:#ff6600; cursor:pointer; }
+  .chk:hover { color:var(--text); }
+
+  .mainbody { flex:1; overflow:auto; padding:14px 16px; min-height:0; }
+
+  /* ---- board view ---- */
+  .board { display:flex; gap:10px; align-items:flex-start; min-height:100%; }
+  .bcol { width:176px; min-width:176px; background:var(--panel); border:1px solid var(--border);
+    border-radius:6px; padding:8px; }
+  .bcol .ch { display:flex; align-items:center; gap:7px; padding:2px 2px 9px; }
+  .bcol .ch .dot { width:8px; height:8px; border-radius:50%; }
+  .bcol .ch .t { font-size:11px; font-weight:600; letter-spacing:0.4px; }
+  .bcol .ch .n { font-size:10px; color:var(--faint); margin-left:auto; }
+  .card { background:var(--panel2); border:1px solid var(--border); border-radius:6px;
+    padding:9px 10px; cursor:pointer; margin-bottom:7px; }
+  .card:hover { border-color:var(--border-hover); }
+  .card.sel { border-color:var(--orange); background:rgba(255,102,0,0.08); }
+  .card .nm { font-size:12px; font-weight:600; line-height:1.3; }
+  .card .st { font-size:10px; margin-top:3px; }
+  .card .nums { display:flex; justify-content:space-between; font-size:10px;
+    color:var(--muted); margin-top:7px; }
+  .card .nums .cost { color:var(--green); }
+  .card .pbar { margin-top:6px; }
+  .card .dep { font-size:9px; color:var(--faint); margin-top:6px; }
+  .bcol .empty { font-size:10px; color:var(--faint); padding:6px 2px; }
+
+  /* ---- chart views ---- */
+  .axis { position:relative; height:20px; margin-left:190px; }
+  .axis .tick { position:absolute; top:0; font-size:9px; color:var(--faint);
+    transform:translateX(-50%); white-space:nowrap; }
+  .axis .tick.today { color:var(--orange); }
+  .lanes { position:relative; }
+  .lane { display:flex; align-items:stretch; border-top:1px solid rgba(255,255,255,0.04); }
+  .lane:hover { background:rgba(255,255,255,0.015); }
+  .lname { width:190px; min-width:190px; padding:7px 10px 7px 2px; cursor:pointer; }
+  .lname .nm { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; }
+  .lname .mt { font-size:9px; color:var(--muted); margin-top:2px; white-space:nowrap; }
+  .lane.sel .lname .nm { color:var(--orange); }
+  .trackwrap { flex:1; position:relative; min-width:0; }
+  .track { position:relative; height:30px; }
+  .lane.phase-lane .track { height:22px; }
+  .lane.phase-lane .lname { padding-left:22px; }
+  .lane.phase-lane .lname .nm { font-size:11px; font-weight:400; color:var(--muted); }
+  .bar { position:absolute; top:7px; height:16px; border-radius:3px; cursor:pointer;
+    min-width:6px; }
+  .bar:hover { filter:brightness(1.2); }
+  .bar.sel { outline:1px solid var(--text); outline-offset:1px; }
+  .bar .pct { position:absolute; right:-2px; top:-1px; font-size:9px;
+    transform:translateX(100%); padding-left:5px; white-space:nowrap; }
+  .lane.sel .bar .pct { color:var(--text); }
+  .pbar2 { position:absolute; top:4px; height:12px; border-radius:3px; cursor:pointer;
+    opacity:0.75; min-width:4px; }
+  .pbar2:hover { opacity:1; }
+  .chev { display:inline-block; width:10px; color:var(--faint); font-size:9px; }
+  .chev:hover { color:var(--text); }
+  .depsvg { position:absolute; inset:0; pointer-events:none; overflow:visible; }
+  .depsvg .depline { fill:none; stroke:rgba(255,102,0,0.65); stroke-width:1.2; }
+  .depsvg .deparrow { fill:rgba(255,102,0,0.8); }
+  .todayline { position:absolute; top:0; bottom:0; width:1px;
+    background:rgba(255,102,0,0.3); pointer-events:none; }
+
+  /* ---- tooltip ---- */
+  #tip { position:fixed; z-index:99; background:var(--panel2); border:1px solid var(--border-hover);
+    border-radius:6px; padding:8px 10px; font-size:10px; color:var(--muted); line-height:1.6;
+    pointer-events:none; display:none; max-width:240px; box-shadow:0 4px 18px rgba(0,0,0,0.6); }
+  #tip .tn { color:var(--text); font-weight:600; font-size:11px; margin-bottom:2px; }
+  #tip .tm { font-family:ui-monospace, monospace; }
+
+  /* ---- detail pane ---- */
+  .detail { width:332px; min-width:332px; border-left:1px solid var(--border);
+    background:rgba(255,255,255,0.01); display:flex; flex-direction:column;
+    transition:width 0.15s ease, min-width 0.15s ease; }
+  .detail.closed { width:34px; min-width:34px; }
+  .dhead { display:flex; align-items:center; gap:8px; padding:12px 12px 10px;
+    border-bottom:1px solid var(--border); }
+  .dhead .chevbtn { background:none; border:none; color:var(--faint); cursor:pointer;
+    font-size:12px; padding:2px 4px; font-family:inherit; }
+  .dhead .chevbtn:hover { color:var(--text); }
+  .dhead .ttl { flex:1; min-width:0; font-size:13px; font-weight:600; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .detail.closed .dhead .ttl, .detail.closed .dhead .badge { display:none; }
+  .dhead .mini { writing-mode:vertical-rl; font-size:10px; color:var(--faint);
+    letter-spacing:2px; margin:auto; }
+  .dscroll { flex:1; overflow-y:auto; padding:14px; }
+  .detail.closed .dscroll { display:none; }
+  .badge { padding:3px 9px; border:1px solid; border-radius:10px; font-size:10px;
+    font-family:ui-monospace, monospace; white-space:nowrap; }
+  .dsec { font-size:10px; letter-spacing:1.5px; color:var(--orange); margin:16px 0 8px; }
+  .dsec:first-child { margin-top:0; }
+  .ddesc { font-size:12px; color:var(--muted); line-height:1.5; }
+  .dgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .dcell { background:var(--panel); border:1px solid var(--border); border-radius:6px;
+    padding:8px 10px; }
+  .dcell .k { font-size:9px; color:var(--faint); letter-spacing:0.5px; }
+  .dcell .v { font-size:13px; margin-top:2px; }
+  .dcell .v.money { color:var(--green); }
+  .dprog { display:flex; align-items:center; gap:9px; margin-top:10px; }
+  .dprog .pbar { flex:1; margin:0; height:6px; }
+  .dprog .pv { font-size:12px; }
+  .phasebox { background:var(--panel); border:1px solid var(--border); border-radius:6px;
+    padding:9px 11px; margin-bottom:7px; }
+  .phasebox .pr1 { display:flex; align-items:center; gap:8px; }
+  .phasebox .seq { color:var(--orange); font-size:11px; font-weight:700; width:16px; }
+  .phasebox .pn { flex:1; font-size:12px; min-width:0; }
+  .phasebox .psteps { font-size:10px; color:var(--muted); }
+  .phasebox .psplit { font-size:10px; color:var(--muted); margin-top:5px;
+    display:flex; gap:12px; font-family:ui-monospace, monospace; }
+  .phasebox .psplit .pc { color:var(--green); }
+  .phasebox .pbar { margin-top:6px; }
+  .arts { font-size:10px; margin-top:6px; line-height:1.6; }
+  .arts .al { font-weight:700; margin-right:6px; }
+  .arts.produces .al, .arts.produces .an { color:var(--green); }
+  .arts.consumes .al, .arts.consumes .an { color:var(--bright); }
+  .arts .an { font-family:ui-monospace, monospace; }
+  .arts .ak { color:var(--faint); }
+  .gate { border:1px solid var(--orange); background:var(--panel); border-radius:6px;
+    padding:10px 12px; }
+  .gate .gt { font-size:12px; color:var(--orange); }
+  .gate .gd { font-size:11px; color:var(--muted); margin-top:5px; line-height:1.5; }
+  .gate .btns { display:flex; gap:8px; margin-top:10px; }
+  .btn { border:none; border-radius:4px; padding:6px 12px; font-size:11px; font-weight:600;
+    color:#000; cursor:pointer; font-family:inherit; }
+  .btn.green { background:var(--green); } .btn.red { background:var(--red); }
+  .btn.orange { background:var(--orange); }
+  .btn:hover { filter:brightness(1.15); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .execpill { display:flex; align-items:center; gap:8px; padding:7px 12px;
+    background:rgba(255,204,0,0.1); border-radius:4px; font-size:11px; color:var(--bright); }
+  .spinner { width:13px; height:13px; border:2px solid rgba(255,204,0,0.25);
+    border-top-color:var(--bright); border-radius:50%; animation:spin 0.9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .nothing { font-size:11px; color:var(--faint); line-height:1.6; }
+
+  .footer { height:24px; border-top:1px solid var(--border); display:flex; align-items:center;
+    padding:0 12px; font-size:10px; color:var(--faint); background:#0a0a0d; gap:16px; }
+</style>
+</head>
+<body>
+
+<nav class="rail" id="rail"></nav>
+
+<aside class="projects">
+  <header>
+    <h1>plans</h1>
+    <div class="sub">portfolio &middot; per-project overview</div>
+  </header>
+  <div class="plist" id="plist"></div>
+</aside>
+
+<main class="main">
+  <div class="mainhead" id="mainhead"></div>
+  <div class="mainbody" id="mainbody"></div>
+  <div class="footer">
+    <span>v cycles view</span>
+    <span>click card/bar to inspect</span>
+    <span id="viewcount"></span>
+  </div>
+</main>
+
+<aside class="detail" id="detail">
+  <div class="dhead">
+    <button class="chevbtn" id="dchev" title="collapse detail pane">&#x2039;</button>
+    <span class="ttl" id="dttl"></span>
+  </div>
+  <div class="dscroll" id="dscroll"></div>
+</aside>
+
+<div id="tip"></div>
+
+<script>
+'use strict';
+
+// ============================ shared fake dataset ============================
+// day offsets from anchor (0 = today, 2026-12-26). tok in thousands.
+const ANCHOR = new Date(2026, 11, 26);
+
+const PROJECTS = [
+  {
+    id:'meept', name:'meept', status:'active', blurb:'go daemon + gui',
+    plans:[
+      { id:'n8n', name:'n8n promotion tree', state:'merged', pct:100, start:-30, end:-16, tok:2100, cost:6.40, deps:[],
+        desc:'internal/integrations/n8n engine, promote_workflow evolver type, mcp allowed/denied tools, dark by default. merged 8c8029566.',
+        phases:[
+          { name:'engine + evolver type', done:4, total:4, state:'complete', tok:900, cost:2.80,
+            produces:[{name:'n8n-engine', kind:'package', required:true}], consumes:[] },
+          { name:'mcp tool gating', done:3, total:3, state:'complete', tok:620, cost:1.90,
+            produces:[], consumes:[{name:'n8n-engine', kind:'package', required:true}] },
+          { name:'live leaf + instance setup', done:2, total:2, state:'complete', tok:580, cost:1.70,
+            produces:[{name:'promoter-runbook', kind:'doc', required:false}], consumes:[] },
+        ]},
+      { id:'voice', name:'voice latency audit', state:'executing', pct:72, start:-12, end:-6, tok:890, cost:2.80, deps:[],
+        desc:'cut cascade first-audio latency. audit found wait-state plumbing dominates: endpoint wait, whisper cold start, turn confirm, supervisor gate.',
+        phases:[
+          { name:'instrument first-audio', done:6, total:6, state:'complete', tok:310, cost:0.95,
+            produces:[{name:'latency-trace', kind:'report', required:true}], consumes:[] },
+          { name:'probe resident whisper server', done:4, total:5, state:'executing', tok:380, cost:1.20,
+            produces:[{name:'stt-bench', kind:'report', required:false}],
+            consumes:[{name:'latency-trace', kind:'report', required:true}] },
+          { name:'scratch flips one at a time', done:0, total:4, state:'draft', tok:200, cost:0.65,
+            produces:[], consumes:[{name:'stt-bench', kind:'report', required:true}] },
+        ]},
+      { id:'gui', name:'gui sessions consolidation', state:'approved', pct:41, start:-5, end:-1, tok:412, cost:1.35,
+        deps:['classifier'],
+        desc:'one session surface. the old sessions tab dies; the chat pane becomes the session home with drill-down detail and per-session tasks.',
+        phases:[
+          { name:'mockup-first design gate', done:5, total:5, state:'complete', tok:180, cost:0.60,
+            produces:[{name:'session-consolidation-sketches', kind:'html', required:true}], consumes:[] },
+          { name:'rail rename + route pin updates', done:2, total:7, state:'executing', tok:150, cost:0.45,
+            produces:[], consumes:[{name:'session-consolidation-sketches', kind:'html', required:true}] },
+          { name:'session detail drill-down', done:0, total:6, state:'draft', tok:82, cost:0.30,
+            produces:[], consumes:[] },
+        ]},
+      { id:'classifier', name:'classifier calibration wave', state:'executing', pct:83, start:-18, end:-9, tok:1600, cost:5.10, deps:[],
+        desc:'retune intent thresholds against the expanded eval set; pin regressions before the gui consolidation consumes the router.',
+        phases:[
+          { name:'baseline sweep', done:4, total:4, state:'complete', tok:520, cost:1.60,
+            produces:[{name:'baseline-sweep-report', kind:'report', required:true}], consumes:[] },
+          { name:'eval harness wiring', done:5, total:5, state:'complete', tok:610, cost:1.95,
+            produces:[{name:'calib-eval-harness', kind:'package', required:true}], consumes:[] },
+          { name:'threshold tuning', done:3, total:4, state:'executing', tok:320, cost:1.05,
+            produces:[{name:'threshold-matrix', kind:'report', required:true}],
+            consumes:[{name:'baseline-sweep-report', kind:'report', required:true}] },
+          { name:'regression pin', done:0, total:3, state:'draft', tok:150, cost:0.50,
+            produces:[], consumes:[{name:'threshold-matrix', kind:'report', required:true}] },
+        ]},
+      { id:'tx1', name:'TX-1 palette migration', state:'complete', pct:100, start:-9, end:-6, tok:260, cost:0.90, deps:[],
+        desc:'swap hardcoded hexes in the gui for the token set; zero visual drift confirmed by screenshot diff.',
+        phases:[
+          { name:'token extraction', done:2, total:2, state:'complete', tok:110, cost:0.40,
+            produces:[{name:'palette-tokens', kind:'code', required:true}], consumes:[] },
+          { name:'component sweep', done:5, total:5, state:'complete', tok:150, cost:0.50,
+            produces:[], consumes:[{name:'palette-tokens', kind:'code', required:true}] },
+        ]},
+      { id:'worktree', name:'worktree scratch enforcement', state:'complete', pct:100, start:-26, end:-15, tok:1900, cost:5.90, deps:[],
+        desc:'pre-commit gate blocks scratch edits outside worktrees; e2e fakes kept at parity with the real harness.',
+        phases:[
+          { name:'hook design', done:3, total:3, state:'complete', tok:540, cost:1.70,
+            produces:[{name:'gate-hook-spec', kind:'doc', required:true}], consumes:[] },
+          { name:'pre-commit gate', done:4, total:4, state:'complete', tok:810, cost:2.50,
+            produces:[{name:'precommit-gate', kind:'package', required:true}],
+            consumes:[{name:'gate-hook-spec', kind:'doc', required:true}] },
+          { name:'e2e fake parity', done:3, total:3, state:'complete', tok:550, cost:1.70,
+            produces:[], consumes:[{name:'precommit-gate', kind:'package', required:true}] },
+        ]},
+      { id:'async', name:'async turn architecture', state:'pending_approval', pct:0, start:-2, end:19, tok:38, cost:0.12,
+        deps:['voice'],
+        desc:'move turn execution off the request path. submitted for approval; awaits owner gate. projected 21d if approved this week.',
+        phases:[
+          { name:'turn lifecycle survey', done:3, total:3, state:'complete', tok:22, cost:0.07,
+            produces:[{name:'turn-lifecycle-map', kind:'report', required:true}], consumes:[] },
+          { name:'gate design', done:0, total:5, state:'draft', tok:16, cost:0.05,
+            produces:[], consumes:[{name:'turn-lifecycle-map', kind:'report', required:true}] },
+        ]},
+    ],
+  },
+  {
+    id:'strategist', name:'strategist-usa', status:'active', blurb:'job-search stack',
+    plans:[
+      { id:'resume2', name:'capabilities resume v2', state:'complete', pct:100, start:-20, end:-15, tok:320, cost:1.10, deps:[],
+        desc:'rewrite the capabilities resume around outcome bullets; exported pdf and md variants.',
+        phases:[
+          { name:'skills matrix audit', done:4, total:4, state:'complete', tok:140, cost:0.45,
+            produces:[{name:'skills-matrix', kind:'report', required:true}], consumes:[] },
+          { name:'rewrite pass', done:3, total:3, state:'complete', tok:180, cost:0.65,
+            produces:[{name:'capabilities-resume-v2', kind:'doc', required:true}],
+            consumes:[{name:'skills-matrix', kind:'report', required:true}] },
+        ]},
+      { id:'tracker', name:'self-sales tracker', state:'executing', pct:64, start:-14, end:-2, tok:740, cost:2.30, deps:[],
+        desc:'daily job-search tracker with sqlite storage, match scoring and a review dashboard.',
+        phases:[
+          { name:'schema + daily flow', done:5, total:6, state:'executing', tok:280, cost:0.85,
+            produces:[{name:'tracker-schema', kind:'code', required:true}], consumes:[] },
+          { name:'match scoring', done:2, total:4, state:'executing', tok:270, cost:0.90,
+            produces:[{name:'match-scorer', kind:'package', required:false}],
+            consumes:[{name:'tracker-schema', kind:'code', required:true}] },
+          { name:'review dashboard', done:0, total:3, state:'draft', tok:190, cost:0.55,
+            produces:[], consumes:[{name:'match-scorer', kind:'package', required:true}] },
+        ]},
+      { id:'tailoring', name:'resume tailoring pipeline', state:'pending_approval', pct:25, start:-6, end:2, tok:156, cost:0.55, deps:['tracker'],
+        desc:'per-application resume tailoring driven by the tracker match data; awaits gate before build.',
+        phases:[
+          { name:'job-desc parser', done:2, total:5, state:'executing', tok:96, cost:0.30,
+            produces:[{name:'jd-parser', kind:'package', required:true}], consumes:[] },
+          { name:'tailoring rules', done:0, total:6, state:'draft', tok:60, cost:0.25,
+            produces:[], consumes:[{name:'jd-parser', kind:'package', required:true}] },
+        ]},
+      { id:'covergen', name:'cover letter generator', state:'cancelled', pct:40, start:-18, end:-12, tok:210, cost:0.75, deps:[],
+        desc:'cancelled after two rounds: output read as form letters. folded the salvageable tone rules into the tailoring pipeline.',
+        phases:[
+          { name:'template engine', done:3, total:4, state:'complete', tok:130, cost:0.45,
+            produces:[{name:'cl-templates', kind:'code', required:false}], consumes:[] },
+          { name:'tone tuning', done:0, total:5, state:'draft', tok:80, cost:0.30,
+            produces:[], consumes:[{name:'cl-templates', kind:'code', required:true}] },
+        ]},
+    ],
+  },
+  {
+    id:'longmemeval', name:'longmemeval', status:'paused', blurb:'eval harness',
+    plans:[
+      { id:'harness', name:'harness port', state:'executing', pct:55, start:-16, end:-2, tok:980, cost:3.20, deps:[],
+        desc:'port the eval core loop to the new runner api; fixtures and regression runner to follow.',
+        phases:[
+          { name:'port core loop', done:6, total:8, state:'executing', tok:420, cost:1.40,
+            produces:[{name:'runner-core', kind:'package', required:true}], consumes:[] },
+          { name:'eval fixtures', done:3, total:6, state:'executing', tok:340, cost:1.10,
+            produces:[{name:'fixture-set', kind:'data', required:true}],
+            consumes:[{name:'runner-core', kind:'package', required:true}] },
+          { name:'regression runner', done:0, total:4, state:'draft', tok:220, cost:0.70,
+            produces:[], consumes:[{name:'fixture-set', kind:'data', required:true}] },
+        ]},
+      { id:'rubric', name:'judge rubric v3', state:'draft', pct:0, start:-1, end:6, tok:12, cost:0.04, deps:[],
+        desc:'v3 rubric drafting: schema first, then a calibration set against known-good runs.',
+        phases:[
+          { name:'rubric schema', done:0, total:4, state:'draft', tok:7, cost:0.02,
+            produces:[{name:'rubric-schema', kind:'code', required:true}], consumes:[] },
+          { name:'calibration set', done:0, total:5, state:'draft', tok:5, cost:0.02,
+            produces:[], consumes:[{name:'rubric-schema', kind:'code', required:true}] },
+        ]},
+    ],
+  },
+];
+
+// ============================ helpers ============================
+const $ = id => document.getElementById(id);
+function scls(s) { return 'st-' + s; }
+function cvar(s) {
+  if (s==='complete'||s==='confirmed'||s==='merged') return 'green';
+  if (s==='pending_approval'||s==='awaiting_gate') return 'orange';
+  if (s==='approved'||s==='executing') return 'bright';
+  if (s==='failed'||s==='cancelled') return 'red';
+  return 'muted';
+}
+function dstr(off) {
+  const d = new Date(ANCHOR.getTime() + off*864e5);
+  return d.toLocaleDateString('en-US', { month:'short', day:'numeric' }).toLowerCase();
+}
+function fmtTok(k) { return k >= 1000 ? (k/1000).toFixed(1).replace(/\.0$/,'') + 'm tok' : k + 'k tok'; }
+function fmtCost(c) { return '$' + c.toFixed(2); }
+function fmtSpan(p) { const d = p.end - p.start; return d + 'd'; }
+function proj(p) { return PROJECTS.find(x => x.id === p) || PROJECTS[0]; }
+function findPlan(pid) {
+  for (const pr of PROJECTS) { const pl = pr.plans.find(x => x.id === pid); if (pl) return pl; }
+  return null;
+}
+function totals(prj) {
+  const ps = prj.plans;
+  const tok = ps.reduce((a,p)=>a+p.tok,0);
+  const cost = ps.reduce((a,p)=>a+p.cost,0);
+  const wsum = ps.reduce((a,p)=>a+p.tok*p.pct,0);
+  return { n:ps.length, tok, cost, pct: tok ? Math.round(wsum/tok) : 0 };
+}
+
+// ============================ state ============================
+const state = {
+  project:'meept',
+  selected:null,
+  view:'board',           // board | hier | dep | flat
+  hideCompleted:false,
+  collapsed:new Set(),    // plan ids with collapsed phase bars (hier mode)
+  VIEWS:[['board','board'],['hier','hierarchical'],['dep','dependencies'],['flat','flat']],
+};
+state.selected = proj(state.project).plans[2].id;
+
+function curProject() { return proj(state.project); }
+function visiblePlans() {
+  const prj = curProject();
+  return state.hideCompleted
+    ? prj.plans.filter(p => !(p.state==='complete'||p.state==='merged'))
+    : prj.plans;
+}
+
+// time axis domain (fixed so all projects share one scale)
+const T0 = -32, T1 = 22;
+function xpct(day) { return (day - T0) / (T1 - T0) * 100; }
+
+// ============================ rail ============================
+const RAIL = [
+  { k:'c', lb:'chat', ic:'&#x1F4AC;' }, { k:'s', lb:'sessions', ic:'&#x1F4C1;' },
+  { k:'l', lb:'plans', ic:'&#x1F4CB;', active:true }, { k:'t', lb:'tasks', ic:'&#x2705;' },
+  { k:'e', lb:'agents', ic:'&#x1F916;' }, { k:'o', lb:'overwatch', ic:'&#x1F441;' },
+  { k:'q', lb:'queue', ic:'&#x23F3;' },
+];
+$('rail').innerHTML = RAIL.map(r =>
+  '<div class="item'+(r.active?' active':'')+'"><div class="ic">'+r.ic+'</div>'+
+  '<div class="lb">'+r.lb+'</div><div class="key">'+r.k+'</div></div>').join('');
+
+// ============================ project pane ============================
+function renderProjects() {
+  $('plist').innerHTML = PROJECTS.map(prj => {
+    const t = totals(prj);
+    const sel = prj.id === state.project ? ' sel' : '';
+    const byState = {};
+    prj.plans.forEach(p => { byState[p.state] = (byState[p.state]||0)+1; });
+    const stline = Object.keys(byState).map(s =>
+      '<span class="c-'+cvar(s)+'">'+byState[s]+' '+s.replace(/_/g,' ')+'</span>').join(' &middot; ');
+    return '<div class="ptile'+sel+'" data-p="'+prj.id+'">'+
+      '<div class="nm">'+prj.name+'</div>'+
+      '<div class="meta">'+prj.blurb+' &middot; '+prj.status+' &middot; '+t.n+' plans</div>'+
+      '<div class="meta" style="line-height:1.5">'+stline+'</div>'+
+      '<div class="nums"><span class="mono">'+fmtTok(t.tok)+'</span><span class="cost mono">'+fmtCost(t.cost)+'</span></div>'+
+      '<div class="pbar"><i class="bg-'+cvar(prj.status==='paused'?'draft':'executing')+'" style="width:'+t.pct+'%"></i></div>'+
+      '<div class="pct mono">'+t.pct+'% overall</div></div>';
+  }).join('');
+  document.querySelectorAll('.ptile').forEach(el =>
+    el.addEventListener('click', () => {
+      state.project = el.dataset.p;
+      const ps = curProject().plans;
+      state.selected = ps.find(p => p.id===state.selected) ? state.selected : ps[0].id;
+      renderAll();
+    }));
+}
+
+// ============================ main header ============================
+function renderHead() {
+  const prj = curProject();
+  const t = totals(prj);
+  const vis = visiblePlans().length;
+  $('mainhead').innerHTML =
+    '<div class="row1"><h2>'+prj.name+'</h2><span class="status">'+prj.blurb+' &middot; '+prj.status+'</span></div>'+
+    '<div class="totals"><b>'+t.n+' plans</b> &middot; <b class="mono">'+fmtTok(t.tok)+'</b> spent'+
+    ' &middot; <b class="money mono">'+fmtCost(t.cost)+'</b> burned &middot; <b>'+t.pct+'%</b> overall complete'+
+    ' &middot; axis nov 24 &rarr; jan 17</div>'+
+    '<div class="controls">'+
+      '<div class="tabs" id="vtabs">' + state.VIEWS.map(v =>
+        '<button data-v="'+v[0]+'"'+(state.view===v[0]?' class="on"':'')+'>'+v[1]+'</button>').join('') +
+      '</div>'+
+      '<label class="chk"><input type="checkbox" id="hidesel"'+(state.hideCompleted?' checked':'')+'> hide completed</label>'+
+    '</div>';
+  document.querySelectorAll('#vtabs button').forEach(b =>
+    b.addEventListener('click', () => { state.view = b.dataset.v; renderMain(); renderHead(); }));
+  $('hidesel').addEventListener('change', e => {
+    state.hideCompleted = e.target.checked; renderMain();
+    $('viewcount').textContent = vis+' of '+t.n+' plans shown';
+  });
+  $('viewcount').textContent = vis+' of '+t.n+' plans shown';
+}
+
+// ============================ board view ============================
+const COLS = [
+  { key:'draft',    label:'draft / paused',    states:['draft','paused'] },
+  { key:'pending',  label:'pending approval',  states:['pending_approval','awaiting_gate'] },
+  { key:'approved', label:'approved',          states:['approved'] },
+  { key:'executing',label:'executing',         states:['executing'] },
+  { key:'done',     label:'complete / merged', states:['complete','merged','confirmed'] },
+  { key:'dead',     label:'cancelled / failed',states:['cancelled','failed'] },
+];
+
+function cardHTML(p) {
+  const sel = p.id === state.selected ? ' sel' : '';
+  const dep = p.deps.length
+    ? '<div class="dep">&#x26D4; blocked by '+p.deps.map(d => findPlan(d).name).join(', ')+'</div>' : '';
+  return '<div class="card'+sel+'" data-id="'+p.id+'" data-tip="'+tipText(p)+'">'+
+    '<div class="nm">'+p.name+'</div>'+
+    '<div class="st c-'+cvar(p.state)+'">'+p.state.replace(/_/g,' ')+'</div>'+
+    '<div class="nums"><span class="mono">'+fmtTok(p.tok)+'</span><span class="cost mono">'+fmtCost(p.cost)+'</span></div>'+
+    '<div class="pbar"><i class="bg-'+cvar(p.state)+'" style="width:'+p.pct+'%"></i></div>'+
+    '<div class="nums"><span class="mono">'+dstr(p.start)+' &rarr; '+dstr(p.end)+'</span><span class="mono">'+p.pct+'% &middot; '+fmtSpan(p)+'</span></div>'+
+    dep + '</div>';
+}
+
+function renderBoard() {
+  const ps = visiblePlans();
+  $('mainbody').innerHTML = '<div class="board">' + COLS.map(c => {
+    const items = ps.filter(p => c.states.includes(p.state));
+    const cost = items.reduce((a,p)=>a+p.cost,0);
+    return '<div class="bcol"><div class="ch"><span class="dot bg-'+cvar(c.states[0])+'"></span>'+
+      '<span class="t">'+c.label+'</span><span class="n mono">'+items.length+' &middot; '+fmtCost(cost)+'</span></div>'+
+      (items.length ? items.map(cardHTML).join('') : '<div class="empty">no plans</div>') +
+      '</div>';
+  }).join('') + '</div>';
+  bindCards();
+}
+
+// ============================ chart views ============================
+function laneHTML(p, hier) {
+  const sel = p.id === state.selected ? ' sel' : '';
+  const left = xpct(p.start), width = Math.max(xpct(p.end) - left, 1.2);
+  const collapsed = state.collapsed.has(p.id);
+  const chev = hier
+    ? '<span class="chev" data-c="'+p.id+'">'+(collapsed?'&#x25B8;':'&#x25BE;')+'</span> ' : '';
+  let h = '<div class="lane'+sel+'" data-id="'+p.id+'">'+
+    '<div class="lname" data-id="'+p.id+'">'+
+      '<div class="nm">'+chev+p.name+'</div>'+
+      '<div class="mt mono">'+p.state.replace(/_/g,' ')+' &middot; '+fmtTok(p.tok)+' &middot; '+fmtCost(p.cost)+'</div>'+
+    '</div>'+
+    '<div class="trackwrap">'+
+      '<div class="bar bg-'+cvar(p.state)+'" id="bar-'+p.id+'" data-id="'+p.id+'" data-tip="'+tipText(p)+'" '+
+        'style="left:'+left+'%; width:'+width+'%">'+
+        '<span class="pct mono">'+p.pct+'%</span></div>'+
+    '</div></div>';
+
+  if (hier && !collapsed) {
+    const totalSteps = p.phases.reduce((a,ph)=>a+ph.total,0);
+    let acc = 0;
+    for (const ph of p.phases) {
+      const ps0 = p.start + (p.end - p.start) * (acc/totalSteps);
+      acc += ph.total;
+      const pe = p.start + (p.end - p.start) * (acc/totalSteps);
+      const pl = xpct(ps0), pw = Math.max(xpct(pe) - pl, 0.8);
+      h += '<div class="lane phase-lane'+sel+'" data-id="'+p.id+'">'+
+        '<div class="lname" data-id="'+p.id+'"><div class="nm">'+ph.name+'</div>'+
+        '<div class="mt mono">'+ph.done+'/'+ph.total+' steps &middot; '+fmtTok(ph.tok)+'</div></div>'+
+        '<div class="trackwrap"><div class="pbar2 bg-'+cvar(ph.state)+'" data-id="'+p.id+'" '+
+          'data-tip="'+tipText(p, ph)+'" style="left:'+pl+'%; width:'+pw+'%"></div></div></div>';
+    }
+  }
+  return h;
+}
+
+function renderChart(mode) {
+  const ps = visiblePlans();
+  const hier = mode === 'hier';
+  let ticks = '';
+  for (let d = T0 + 2; d <= T1; d += 10) {
+    ticks += '<div class="tick'+(d===0?' today':'')+'" style="left:'+xpct(d)+'%">'+dstr(d)+'</div>';
+  }
+  const lanes = ps.map(p => laneHTML(p, hier)).join('');
+  const svg = mode === 'dep'
+    ? '<svg class="depsvg" id="depsvg"></svg>' : '';
+  const today = '<div class="todayline" style="left:'+xpct(0)+'%"></div>';
+  $('mainbody').innerHTML =
+    '<div class="axis">'+ticks+'</div>'+
+    '<div class="lanes" id="trackwrap">'+today+svg+lanes+'</div>';
+  bindCards();
+  document.querySelectorAll('.chev').forEach(c => c.addEventListener('click', e => {
+    e.stopPropagation();
+    const id = c.dataset.c;
+    if (state.collapsed.has(id)) state.collapsed.delete(id); else state.collapsed.add(id);
+    renderMain();
+  }));
+  if (mode === 'dep') requestAnimationFrame(drawArrows);
+}
+
+function drawArrows() {
+  const wrap = $('trackwrap'), svg = $('depsvg');
+  if (!wrap || !svg) return;
+  const wb = wrap.getBoundingClientRect();
+  svg.setAttribute('width', wb.width);
+  svg.setAttribute('height', wb.height);
+  let out = '';
+  for (const p of visiblePlans()) {
+    for (const dep of p.deps) {
+      const a = $('bar-' + dep), b = $('bar-' + p.id);
+      if (!a || !b) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const x1 = ra.right - wb.left, y1 = ra.top + ra.height/2 - wb.top;
+      const x2 = rb.left - wb.left,  y2 = rb.top + rb.height/2 - wb.top;
+      const mx = (x1 + x2) / 2;
+      out += '<path class="depline" d="M'+x1+' '+y1+' C'+mx+' '+y1+', '+mx+' '+y2+', '+(x2-6)+' '+y2+'"/>';
+      out += '<path class="deparrow" d="M'+(x2-7)+' '+(y2-4)+' L'+(x2-1)+' '+y2+' L'+(x2-7)+' '+(y2+4)+' Z"/>';
+    }
+  }
+  svg.innerHTML = out;
+}
+
+// ============================ detail pane ============================
+function tipText(p, ph) {
+  const lines = [];
+  if (ph) lines.push('%T' + ph.name);
+  lines.push('%D' + dstr(p.start) + ' \u2192 ' + dstr(p.end) + ' (' + fmtSpan(p) +
+    (p.end > 0 ? ', projected' : '') + ')');
+  lines.push('%M' + (ph ? ph.done+'/'+ph.total+' steps \u00b7 ' : '') + p.pct + '% complete');
+  lines.push('%M' + fmtTok(ph ? ph.tok : p.tok) + ' \u00b7 ' + fmtCost(ph ? ph.cost : p.cost));
+  return lines.join('|');
+}
+
+function renderDetail() {
+  const p = findPlan(state.selected);
+  $('dttl').textContent = p ? p.name : 'detail';
+  if (!p) { $('dscroll').innerHTML = '<div class="nothing">select a plan to inspect it</div>'; return; }
+  const prj = curProject();
+  let h = '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">'+
+    '<span class="badge" style="color:var(--'+cvar(p.state)+'); border-color:var(--'+cvar(p.state)+')">'+
+      p.state.replace(/_/g,' ')+'</span>'+
+    '<span class="mono" style="font-size:10px; color:var(--muted)">'+prj.name+'</span></div>';
+  h += '<div class="dsec">overview</div>';
+  h += '<div class="ddesc">'+p.desc+'</div>';
+  h += '<div class="dprog"><div class="pbar"><i class="bg-'+cvar(p.state)+'" style="width:'+p.pct+'%"></i></div>'+
+    '<span class="pv mono">'+p.pct+'%</span></div>';
+  h += '<div class="dsec">metrics</div><div class="dgrid">'+
+    '<div class="dcell"><div class="k">tokens</div><div class="v mono">'+fmtTok(p.tok)+'</div></div>'+
+    '<div class="dcell"><div class="k">cost</div><div class="v money mono">'+fmtCost(p.cost)+'</div></div>'+
+    '<div class="dcell"><div class="k">span</div><div class="v mono">'+dstr(p.start)+' \u2192 '+dstr(p.end)+'</div></div>'+
+    '<div class="dcell"><div class="k">duration</div><div class="v mono">'+fmtSpan(p)+(p.end>0?' (proj)':'')+'</div></div>'+
+    '</div>';
+  if (p.deps.length) {
+    h += '<div class="dsec">dependencies</div>';
+    h += p.deps.map(d => {
+      const dp = findPlan(d);
+      return '<div class="phasebox"><div class="pr1"><span class="seq">&#x26D4;</span>'+
+        '<span class="pn">'+dp.name+'</span>'+
+        '<span class="badge" style="color:var(--'+cvar(dp.state)+'); border-color:var(--'+cvar(dp.state)+')">'+
+        dp.state.replace(/_/g,' ')+'</span></div></div>';
+    }).join('');
+  }
+  h += '<div class="dsec">phases ('+p.phases.length+')</div>';
+  h += p.phases.map((ph, i) => {
+    let arts = '';
+    if (ph.produces.length) arts += '<div class="arts produces"><span class="al">produces</span>' +
+      ph.produces.map(a=>'<span class="an">'+a.name+'</span> <span class="ak">('+a.kind+(a.required?', required':'')+')</span>').join(' &middot; ') + '</div>';
+    if (ph.consumes.length) arts += '<div class="arts consumes"><span class="al">consumes</span>' +
+      ph.consumes.map(a=>'<span class="an">'+a.name+'</span> <span class="ak">('+a.kind+(a.required?', required':'')+')</span>').join(' &middot; ') + '</div>';
+    return '<div class="phasebox"><div class="pr1"><span class="seq">'+(i+1)+'</span>'+
+      '<span class="pn">'+ph.name+'</span>'+
+      '<span class="psteps mono">'+ph.done+'/'+ph.total+' steps</span></div>'+
+      '<div class="psplit"><span class="pc">'+fmtTok(ph.tok)+'</span><span class="pc">'+fmtCost(ph.cost)+'</span>'+
+      '<span class="c-'+cvar(ph.state)+'">'+ph.state+'</span></div>'+
+      '<div class="pbar"><i class="bg-'+cvar(ph.state)+'" style="width:'+Math.round(ph.done/ph.total*100)+'%"></i></div>'+
+      arts + '</div>';
+  }).join('');
+  if (p.state === 'pending_approval') {
+    h += '<div class="dsec">gate</div><div class="gate">'+
+      '<div class="gt">&#9878; strategic approval: '+p.name+'</div>'+
+      '<div class="gd">plan is submitted and waiting on the owner gate. approving starts execution on the projected '+fmtSpan(p)+' timeline.</div>'+
+      '<div class="btns"><button class="btn green">approve</button><button class="btn red">reject</button>'+
+      '<button class="btn orange">revise</button></div></div>';
+  }
+  h += '<div class="dsec">actions</div><div class="actions">';
+  if (p.state==='pending_approval') h += '<button class="btn green">approve</button><button class="btn red">reject</button><button class="btn orange">revise</button>';
+  else if (p.state==='merged'||p.state==='complete') h += '<button class="btn green">confirm</button>';
+  else if (p.state==='approved'||p.state==='executing') h += '<div class="execpill"><span class="spinner"></span>executing...</div>';
+  else if (p.state==='cancelled') h += '<span class="nothing">cancelled '+Math.round(p.pct)+'% in \u2014 no actions</span>';
+  else h += '<span class="nothing">draft \u2014 submit for approval to gate it</span>';
+  h += '</div>';
+  $('dscroll').innerHTML = h;
+}
+
+// ============================ wiring ============================
+function bindCards() {
+  document.querySelectorAll('[data-id]').forEach(el => {
+    el.addEventListener('click', e => {
+      if (e.target.classList.contains('chev')) return;
+      state.selected = el.dataset.id;
+      renderMain(); renderDetail();
+    });
+  });
+}
+
+const tipEl = $('tip');
+function bindTips() {
+  document.body.addEventListener('mouseover', e => {
+    const t = e.target.closest('[data-tip]');
+    if (!t) { tipEl.style.display = 'none'; return; }
+    const html = t.dataset.tip.split('|').map(l => {
+      if (l.startsWith('%T')) return '<div class="tn">'+l.slice(2)+'</div>';
+      if (l.startsWith('%D')) return '<div class="tm">'+l.slice(2)+'</div>';
+      if (l.startsWith('%M')) return '<div class="tm">'+l.slice(2)+'</div>';
+      return '<div>'+l+'</div>';
+    }).join('');
+    tipEl.innerHTML = html;
+    tipEl.style.display = 'block';
+  });
+  document.body.addEventListener('mousemove', e => {
+    if (tipEl.style.display !== 'block') return;
+    const x = Math.min(e.clientX + 14, window.innerWidth - 250);
+    const y = Math.min(e.clientY + 14, window.innerHeight - 110);
+    tipEl.style.left = x + 'px';
+    tipEl.style.top = y + 'px';
+  });
+  document.body.addEventListener('mouseout', e => {
+    if (!e.relatedTarget || !e.relatedTarget.closest('[data-tip]')) tipEl.style.display = 'none';
+  });
+}
+
+function renderMain() {
+  if (state.view === 'board') renderBoard();
+  else renderChart(state.view);
+}
+
+function renderAll() { renderProjects(); renderHead(); renderMain(); renderDetail(); }
+
+$('dchev').addEventListener('click', () => {
+  const d = $('detail');
+  d.classList.toggle('closed');
+  $('dchev').innerHTML = d.classList.contains('closed') ? '&#x203A;' : '&#x2039;';
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'v' && !e.metaKey && !e.ctrlKey) {
+    const i = state.VIEWS.findIndex(v => v[0] === state.view);
+    state.view = state.VIEWS[(i + 1) % state.VIEWS.length][0];
+    renderHead(); renderMain();
+  }
+});
+
+bindTips();
+renderAll();
+</script>
+</body>
+</html>

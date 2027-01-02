@@ -17,8 +17,7 @@ class _$ExecuteResult extends ExecuteResult {
   factory _$ExecuteResult([void Function(ExecuteResultBuilder)? updates]) =>
       (ExecuteResultBuilder()..update(updates))._build();
 
-  _$ExecuteResult._(
-      {required this.output, required this.success, this.error})
+  _$ExecuteResult._({required this.output, required this.success, this.error})
       : super._();
   @override
   ExecuteResult rebuild(void Function(ExecuteResultBuilder) updates) =>
@@ -70,8 +69,7 @@ class ExecuteResultBuilder
 
   String? _error;
   String? get error => _$this._error;
-  set error(String? error) =>
-      _$this._error = error;
+  set error(String? error) => _$this._error = error;
 
   ExecuteResultBuilder() {
     ExecuteResult._defaults(this);

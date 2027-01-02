@@ -18,9 +18,7 @@ class _$UpdateTaskRequest extends UpdateTaskRequest {
           [void Function(UpdateTaskRequestBuilder)? updates]) =>
       (UpdateTaskRequestBuilder()..update(updates))._build();
 
-  _$UpdateTaskRequest._(
-      {required this.id, this.state, this.name})
-      : super._();
+  _$UpdateTaskRequest._({required this.id, this.state, this.name}) : super._();
   @override
   UpdateTaskRequest rebuild(void Function(UpdateTaskRequestBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -68,13 +66,11 @@ class UpdateTaskRequestBuilder
 
   String? _state;
   String? get state => _$this._state;
-  set state(String? state) =>
-      _$this._state = state;
+  set state(String? state) => _$this._state = state;
 
   String? _name;
   String? get name => _$this._name;
-  set name(String? name) =>
-      _$this._name = name;
+  set name(String? name) => _$this._name = name;
 
   UpdateTaskRequestBuilder() {
     UpdateTaskRequest._defaults(this);

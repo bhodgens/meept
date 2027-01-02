@@ -15,8 +15,7 @@ class _$CompleteRequest extends CompleteRequest {
   factory _$CompleteRequest([void Function(CompleteRequestBuilder)? updates]) =>
       (CompleteRequestBuilder()..update(updates))._build();
 
-  _$CompleteRequest._({required this.jobId, this.result})
-      : super._();
+  _$CompleteRequest._({required this.jobId, this.result}) : super._();
   @override
   CompleteRequest rebuild(void Function(CompleteRequestBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -60,8 +59,7 @@ class CompleteRequestBuilder
 
   JsonObject? _result;
   JsonObject? get result => _$this._result;
-  set result(JsonObject? result) =>
-      _$this._result = result;
+  set result(JsonObject? result) => _$this._result = result;
 
   CompleteRequestBuilder() {
     CompleteRequest._defaults(this);

@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../core/constants.dart';
 import '../core/platform/platform_service.dart'
     show platformService, initPlatformService;
+import '../core/platform/platform_target.dart' show isIosPlatform;
 
 /// Centralized persistent storage backed by [SharedPreferences] and
 /// macOS Keychain (via [FlutterSecureStorage]) for sensitive data.
@@ -136,6 +138,7 @@ class StorageService {
   ///
   /// On web, [platformService] returns null for the home directory,
   /// so this method returns null immediately without filesystem access.
+  /// On iOS the read is skipped up front (no desktop `~/.meept` exists).
   ///
   /// Public entry point for the first-run pairing flow's desktop
   /// auto-pairing (issue #59); [_tryReadDevKeyFile] stays the init-time
@@ -143,6 +146,10 @@ class StorageService {
   Future<String?> tryReadDevKeyFile() => _tryReadDevKeyFile();
 
   Future<String?> _tryReadDevKeyFile() async {
+    // iOS has no ~/.meept: the daemon runs on the desktop, never on the
+    // phone, and the app sandbox has no useful HOME. Skip the filesystem
+    // read explicitly.
+    if (isIosPlatform) return null;
     final home = await platformService?.getHomeDirectory();
     if (home == null) return null;
 

@@ -45,6 +45,27 @@ Only the explicit web-dev targets (`make gui-web-run` / `make gui-dev-server`)
 embed the key, because a browser cannot read the local file; the pairing code
 is never logged at info level.
 
+### Connection status window (top-bar chip)
+
+The top bar carries a `connected` / `connecting` / `disconnected` chip
+(`ui/flutter_ui/lib/features/home/widgets/gui_topbar.dart`). Clicking it
+opens the state-aware connection window (`connection_status.dart`,
+`ConnectionStatusDialog`):
+
+- **disconnected**: the target address, failed-attempt count, last attempt
+  time, diagnosis tag and last failure detail, with `connect` and `close`.
+- **connecting**: the target address, attempt number, next-retry countdown,
+  last attempt and last failure detail, with `retry` (resets the backoff and
+  tries immediately) and `close`.
+- **connected**: the daemon address, live connection duration, daemon
+  service info (state, pid, uptime, version, tls fingerprint,
+  certificate), every configured MCP server with its runtime state and
+  error count, and a `pair another client` section: `generate pairing code`
+  calls `POST /api/v1/setup/pair/code` and shows the one-time code, its
+  local expiry time, the instance URL and TLS fingerprint, plus a copy
+  button. Daemon errors (for example a 403 local-plane-only refusal) render
+  inline. Actions: `disconnect` and `close`.
+
 ## Surfaces
 
 ### Status bar
@@ -123,11 +144,30 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 `/settings` renders inside the rail shell (`ui/flutter_ui/lib/features/settings/settings_page.dart` -> `settings_hub.dart`, wrapped in `ToolPanelShell`), so the rail, top bar and footer stay mounted. It replaces the retired single-scroll settings panel (legacy `settings_panel.dart` stays in the tree but is unmounted).
 
-- Left list: 10 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `config files`, `users` (daemon).
+- Left list: 13 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `models`, `mcp servers`, `config files`, `users`, `setup` (daemon).
 - Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `session aging` reads and writes the daemon main config through `GET`/`POST /api/v1/config/main`; `users` is read-only status.
 - Tooltips: every row and its control carry plain-words help (`InfoTip` + `Tooltip` in `settings_row.dart`).
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
+
+#### Models and MCP sections
+
+- `models` (daemon): edits the user `models.json5` through `GET`/`PUT
+  /api/v1/config/models/structured` — 19 model slots (chat/work models,
+  decision/safety slots, `disabled_providers`), `model_aliases`
+  (add/edit/delete; `null` deletes an alias), and a read-only provider
+  overview whose rows show each model's effective context limit and its
+  source (`config`, `discovered`, `catalog`, `unknown`) from `model_meta`.
+  Saving sends only the changed slots and aliases and reloads the daemon
+  models runtime without a restart; unsaved edits guard section switches
+  and exit.
+- `mcp servers` (daemon): lists configured MCP client servers from
+  `GET /api/v1/mcp/servers` (5 s poll), an enable switch
+  (`PUT .../enabled`, optimistic with revert), an add/edit dialog
+  (`POST /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}`), and a
+  delete with confirm (`DELETE /api/v1/mcp/servers/{name}`). Secret values
+  arrive masked as `***` and untouched lines are sent back verbatim so the
+  daemon restores the stored secrets.
 
 #### Palette editor
 
@@ -682,3 +722,25 @@ lands the tree is clean and both gates stay green.
 ---
 
 *Initial version covers status bar, command palette, verbosity, agent tiles, session archive UI, cached detail providers, and layout modes (2026-06 Flutter GUI gap fixes + 2026-07 sidebar layout).*
+
+## iOS build (wave 1 of the iOS port, #592)
+
+- **Runner:** `ui/flutter_ui/ios/` (generated with `flutter create --platforms=ios --org com.meept .`).
+  Bundle id `com.meept.ui` (tests `.RunnerTests`), display name `meept`.
+  Info.plist carries `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`,
+  and the `meept` URL scheme; `ios/Runner/DeepLinkChannel.swift` bridges
+  `meept://` into the Dart `com.meept/deep_link` channel (`getInitialLink` /
+  `onDeepLink`), mirroring the macOS runner.
+- **Host precondition (issue #611):** Xcode 26.2 on the build host reported the iOS
+  platform component missing even with `iPhoneOS26.2.sdk` present. Run
+  `xcodebuild -downloadPlatform iOS` once per host (and on macOS CI runners)
+  before `flutter build ios --no-codesign`.
+- **SPM note (issue #612):** `flutter_secure_storage` and `flutter_tts` lack Swift
+  Package Manager support on Flutter 3.50.1, so the iOS build uses CocoaPods and
+  Flutter warns that SPM-less plugins become an error in a future release. CI pins
+  Flutter 3.50.1; revisit at the next Flutter major.
+- **Unsigned gate:** `cd ui/flutter_ui && flutter build ios --no-codesign`
+  (verified: `Xcode build done`, `Runner.app` built, ~2-3 min after the first pod install).
+- **Off-host pairing (daemon):** `transport.http.allow_remote_pairing` (default
+  false) opts non-loopback clients into `/api/v1/pair/*`; pairing responses carry
+  `cert_sha256` (lowercase hex SHA-256 of the server cert DER) for client pinning.

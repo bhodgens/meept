@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>new-session project picker — 3 variants</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    background: #000; color: #e8e8ec; padding: 40px 48px;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255,102,0,.06), transparent);
+  }
+  h1 { font-size: 18px; color: #ff6600; margin-bottom: 4px; letter-spacing: .5px; }
+  .sub { color: #8a8a94; font-size: 12px; margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .card { border: 1px solid #2a2a32; border-radius: 6px; background: #101014; padding: 18px 20px; }
+  .card:hover { border-color: #3d3d46; }
+  .num { color: #55555e; font-size: 11px; }
+  .name { font-size: 15px; color: #00ffaa; margin: 4px 0 8px; }
+  .stance { color: #c8c8d0; font-size: 12.5px; line-height: 1.55; min-height: 110px; }
+  .meta { margin-top: 12px; font-size: 11.5px; color: #8a8a94; }
+  .meta b { color: #ffcc00; font-weight: 500; }
+  a.open {
+    display: inline-block; margin-top: 14px; padding: 6px 14px;
+    border: 1px solid #ff6600; border-radius: 4px; color: #ff6600;
+    text-decoration: none; font-size: 12px; letter-spacing: .5px;
+  }
+  a.open:hover { background: rgba(255,102,0,.12); }
+  .constant { margin-top: 30px; border-top: 1px solid #2a2a32; padding-top: 18px;
+    color: #8a8a94; font-size: 12px; line-height: 1.7; }
+  .constant span { color: #e8e8ec; }
+  .verdict { margin-top: 24px; padding: 14px 18px; border-left: 3px solid #ff6600;
+    background: rgba(255,102,0,.05); font-size: 12.5px; color: #c8c8d0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<h1>new-session project picker — 3 interactive variants</h1>
+<div class="sub">where does the project choice live when you hit '+ new'? · before creation (menu) · after creation (chip) · as a search (modal) · click around in each, then pick</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="num">201 · YOUR IDEA, MADE REAL</div>
+    <div class="name">DROPDOWN-MENU — project BEFORE creation</div>
+    <div class="stance">The '+ new' button drops an anchored menu in the session column: project list (name + mono path + session count), a '(no project)' entry, '+ add project' feint footer, current project marked. Arrow keys + Enter pick, Escape dismisses. No session exists until you choose — nothing to clean up later.</div>
+    <div class="meta">creation: <b>blocked on choice</b> · speed: <b>fastest explicit pick</b> · scales to: <b>~8 projects</b></div>
+    <a class="open" href="201-dropdown-menu/index.html">open 201 →</a>
+  </div>
+  <div class="card">
+    <div class="num">202</div>
+    <div class="name">COMPOSER-CHIP — capture first, bind later</div>
+    <div class="stance">No pre-menu ever: '+ new' instantly creates an unbound session. The project binds via a picker chip stacked with the steer/verbose/tts chips in the composer — click → menu → binds ('project: meept' orange, or muted 'unbound'). Chip + row badge + header badge all update live; chip follows selection. Choice never blocks a thought.</div>
+    <div class="meta">creation: <b>zero-friction</b> · speed: <b>fastest to first message</b> · risk: <b>sessions pile up unbound</b></div>
+    <a class="open" href="202-composer-chip/index.html">open 202 →</a>
+  </div>
+  <div class="card">
+    <div class="num">203</div>
+    <div class="name">MODAL-BROWSER — projects as a searchable corpus</div>
+    <div class="stance">'+ new' opens a small centered modal: auto-focused filter box, ★RECENT projects pinned above ALL PROJECTS (path + counts), a distinct dashed 'no project' card. Type 'lon' → longmemeval; ↑↓ + Enter pick; Escape/✕/scrim cancels. Built for the 10+ project world where the list no longer fits a menu.</div>
+    <div class="meta">creation: <b>blocked, deliberately</b> · speed: <b>one more click</b> · scales to: <b>dozens</b></div>
+    <a class="open" href="203-modal-browser/index.html">open 203 →</a>
+  </div>
+</div>
+
+<div class="constant">
+  SAME IN ALL THREE: meept cyberpunk tokens · 68px rail (sessions active) · 288px session column with
+  <span>14 realistic sessions</span> across meept / strategist-usa / longmemeval + 2 unbound ·
+  picking creates an <span>untitled session at the top, selected, with project badge or 'unbound'</span> ·
+  right-click context menu (rename really renames, delete removes) · hover 'i' detail (overview|tasks|plans|trace) ·
+  working filter · collapse chevron · Escape/keyboard everywhere.
+  VARYING AXIS: <span>when the choice happens</span> — before creation (201), after creation (202), or as a search (203).
+</div>
+
+<div class="verdict">
+  MY TAKE: 201 if project binding is a decision you always make consciously and your project list is short — it's your
+  design and it's honest: one step, explicit, nothing unbound. 202 if speed of capture wins and you're willing to tolerate
+  a pile of 'unbound' rows you tag later (or a janitor job that binds them). 203 is 201's answer to scale — once you
+  cross ~10 projects, the anchored menu stops being fast and search + recents earn their click. A hybrid is real too:
+  201's menu for ≤8 projects, 203's modal past that threshold.
+</div>
+</body>
+</html>

@@ -64,6 +64,18 @@ All URIs are relative to *http://localhost:8081*
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
 [*HealthApi*](doc/HealthApi.md) | [**healthGet**](doc/HealthApi.md#healthget) | **GET** /health | s.handleHealth
+[*KanbanApi*](doc/KanbanApi.md) | [**kanbanPairExchangePost**](doc/KanbanApi.md#kanbanpairexchangepost) | **POST** /kanban/pair/exchange | s.kanbanPairing.ServeHTTP
+[*V1Api*](doc/V1Api.md) | [**apiV1AcpAgentsGet**](doc/V1Api.md#apiv1acpagentsget) | **GET** /api/v1/acp/agents | s.handleACPAgentsList
+[*V1Api*](doc/V1Api.md) | [**apiV1AcpPermissionsGet**](doc/V1Api.md#apiv1acppermissionsget) | **GET** /api/v1/acp/permissions | s.handleACPPermissionsList
+[*V1Api*](doc/V1Api.md) | [**apiV1AcpPermissionsResolvePost**](doc/V1Api.md#apiv1acppermissionsresolvepost) | **POST** /api/v1/acp/permissions/resolve | s.handleACPPermissionsResolve
+[*V1Api*](doc/V1Api.md) | [**apiV1ActivityFindingsGet**](doc/V1Api.md#apiv1activityfindingsget) | **GET** /api/v1/activity/findings | s.handleActivityFindings
+[*V1Api*](doc/V1Api.md) | [**apiV1ActivityGet**](doc/V1Api.md#apiv1activityget) | **GET** /api/v1/activity | s.handleActivityQuery
+[*V1Api*](doc/V1Api.md) | [**apiV1ActivityOverviewGet**](doc/V1Api.md#apiv1activityoverviewget) | **GET** /api/v1/activity/overview | s.handleActivityOverview
+[*V1Api*](doc/V1Api.md) | [**apiV1ActivityRecentGet**](doc/V1Api.md#apiv1activityrecentget) | **GET** /api/v1/activity/recent | s.handleActivityRecent
+[*V1Api*](doc/V1Api.md) | [**apiV1AgentsIdReviewGet**](doc/V1Api.md#apiv1agentsidreviewget) | **GET** /api/v1/agents/{id}/review | s.handleAgentsReview
+[*V1Api*](doc/V1Api.md) | [**apiV1AgentsRosterGet**](doc/V1Api.md#apiv1agentsrosterget) | **GET** /api/v1/agents/roster | s.handleAgentsRoster
+[*V1Api*](doc/V1Api.md) | [**apiV1AttentionGet**](doc/V1Api.md#apiv1attentionget) | **GET** /api/v1/attention | s.handleAttentionList
+[*V1Api*](doc/V1Api.md) | [**apiV1BusCallPost**](doc/V1Api.md#apiv1buscallpost) | **POST** /api/v1/bus/call | s.handleBusCall
 [*V1Api*](doc/V1Api.md) | [**apiV1BusPublishPost**](doc/V1Api.md#apiv1buspublishpost) | **POST** /api/v1/bus/publish | s.handleBusPublish
 [*V1Api*](doc/V1Api.md) | [**apiV1BusStatsGet**](doc/V1Api.md#apiv1busstatsget) | **GET** /api/v1/bus/stats | s.handleBusStats
 [*V1Api*](doc/V1Api.md) | [**apiV1CacheClearPost**](doc/V1Api.md#apiv1cacheclearpost) | **POST** /api/v1/cache/clear | s.handleCacheClear
@@ -71,36 +83,69 @@ Class | Method | HTTP request | Description
 [*V1Api*](doc/V1Api.md) | [**apiV1CacheInvalidatePost**](doc/V1Api.md#apiv1cacheinvalidatepost) | **POST** /api/v1/cache/invalidate | s.handleCacheInvalidate
 [*V1Api*](doc/V1Api.md) | [**apiV1CacheStatsGet**](doc/V1Api.md#apiv1cachestatsget) | **GET** /api/v1/cache/stats | s.handleCacheStats
 [*V1Api*](doc/V1Api.md) | [**apiV1CalendarEventsGet**](doc/V1Api.md#apiv1calendareventsget) | **GET** /api/v1/calendar/events | s.handleCalendarList
-[*V1Api*](doc/V1Api.md) | [**apiV1CalendarEventsIdDelete**](doc/V1Api.md#apiv1calendareventsiddelete) | **DELETE** /api/v1/calendar/events/{id} | s.handleCalendarDelete
-[*V1Api*](doc/V1Api.md) | [**apiV1CalendarEventsIdGet**](doc/V1Api.md#apiv1calendareventsidget) | **GET** /api/v1/calendar/events/{id} | s.handleCalendarGet
 [*V1Api*](doc/V1Api.md) | [**apiV1CalendarEventsIdPut**](doc/V1Api.md#apiv1calendareventsidput) | **PUT** /api/v1/calendar/events/{id} | s.handleCalendarUpdate
-[*V1Api*](doc/V1Api.md) | [**apiV1CalendarEventsPost**](doc/V1Api.md#apiv1calendareventspost) | **POST** /api/v1/calendar/events | s.handleCalendarCreate
 [*V1Api*](doc/V1Api.md) | [**apiV1CalendarQuickaddPost**](doc/V1Api.md#apiv1calendarquickaddpost) | **POST** /api/v1/calendar/quickadd | s.handleCalendarQuickAdd
 [*V1Api*](doc/V1Api.md) | [**apiV1CalendarTodayGet**](doc/V1Api.md#apiv1calendartodayget) | **GET** /api/v1/calendar/today | s.handleCalendarToday
 [*V1Api*](doc/V1Api.md) | [**apiV1CalendarUpcomingGet**](doc/V1Api.md#apiv1calendarupcomingget) | **GET** /api/v1/calendar/upcoming | s.handleCalendarUpcoming
+[*V1Api*](doc/V1Api.md) | [**apiV1CapabilitiesGet**](doc/V1Api.md#apiv1capabilitiesget) | **GET** /api/v1/capabilities | s.handleCapabilities
+[*V1Api*](doc/V1Api.md) | [**apiV1ChangesJournalGet**](doc/V1Api.md#apiv1changesjournalget) | **GET** /api/v1/changes/journal | s.handleListJournal
+[*V1Api*](doc/V1Api.md) | [**apiV1ChangesJournalIdRevertPost**](doc/V1Api.md#apiv1changesjournalidrevertpost) | **POST** /api/v1/changes/journal/{id}/revert | s.handleRevertJournalEntry
+[*V1Api*](doc/V1Api.md) | [**apiV1ChatFollowupPost**](doc/V1Api.md#apiv1chatfollowuppost) | **POST** /api/v1/chat/followup | s.handleChatFollowUp
 [*V1Api*](doc/V1Api.md) | [**apiV1ChatPost**](doc/V1Api.md#apiv1chatpost) | **POST** /api/v1/chat | s.handleChat
 [*V1Api*](doc/V1Api.md) | [**apiV1ChatQueueIdGet**](doc/V1Api.md#apiv1chatqueueidget) | **GET** /api/v1/chat/queue/{id} | s.handleChatQueueStatus
+[*V1Api*](doc/V1Api.md) | [**apiV1ChatSteerExplicitPost**](doc/V1Api.md#apiv1chatsteerexplicitpost) | **POST** /api/v1/chat/steer-explicit | s.handleChatSteerExplicit
+[*V1Api*](doc/V1Api.md) | [**apiV1ChatSteerPost**](doc/V1Api.md#apiv1chatsteerpost) | **POST** /api/v1/chat/steer | s.handleChatSteer
 [*V1Api*](doc/V1Api.md) | [**apiV1ChatStreamGet**](doc/V1Api.md#apiv1chatstreamget) | **GET** /api/v1/chat/stream | s.handleChatStream
+[*V1Api*](doc/V1Api.md) | [**apiV1ChatSubmitPost**](doc/V1Api.md#apiv1chatsubmitpost) | **POST** /api/v1/chat/submit | s.handleChatSubmit
 [*V1Api*](doc/V1Api.md) | [**apiV1ChatWithAgentPost**](doc/V1Api.md#apiv1chatwithagentpost) | **POST** /api/v1/chat/with-agent | s.handleChatWithAgent
+[*V1Api*](doc/V1Api.md) | [**apiV1ClusterMetricsGet**](doc/V1Api.md#apiv1clustermetricsget) | **GET** /api/v1/cluster/metrics | s.handleClusterMetrics
+[*V1Api*](doc/V1Api.md) | [**apiV1CompressionStatsGet**](doc/V1Api.md#apiv1compressionstatsget) | **GET** /api/v1/compression/stats | s.handleCompressionStats
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigAgentsGet**](doc/V1Api.md#apiv1configagentsget) | **GET** /api/v1/config/agents | s.handleListAgents
-[*V1Api*](doc/V1Api.md) | [**apiV1ConfigAgentsIdDelete**](doc/V1Api.md#apiv1configagentsiddelete) | **DELETE** /api/v1/config/agents/{id} | s.handleDeleteAgent
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigAgentsIdGet**](doc/V1Api.md#apiv1configagentsidget) | **GET** /api/v1/config/agents/{id} | s.handleGetAgent
-[*V1Api*](doc/V1Api.md) | [**apiV1ConfigAgentsIdPost**](doc/V1Api.md#apiv1configagentsidpost) | **POST** /api/v1/config/agents/{id} | s.handleSaveAgent
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigClientGet**](doc/V1Api.md#apiv1configclientget) | **GET** /api/v1/config/client | s.handleGetClientConfig
-[*V1Api*](doc/V1Api.md) | [**apiV1ConfigClientPost**](doc/V1Api.md#apiv1configclientpost) | **POST** /api/v1/config/client | s.handleSaveClientConfig
+[*V1Api*](doc/V1Api.md) | [**apiV1ConfigMainPost**](doc/V1Api.md#apiv1configmainpost) | **POST** /api/v1/config/main | s.handleSaveMainConfig
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigMenubarGet**](doc/V1Api.md#apiv1configmenubarget) | **GET** /api/v1/config/menubar | s.handleGetMenubarConfig
-[*V1Api*](doc/V1Api.md) | [**apiV1ConfigMenubarPost**](doc/V1Api.md#apiv1configmenubarpost) | **POST** /api/v1/config/menubar | s.handleSaveMenubarConfig
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigModelsGet**](doc/V1Api.md#apiv1configmodelsget) | **GET** /api/v1/config/models | s.handleGetModelsConfig
-[*V1Api*](doc/V1Api.md) | [**apiV1ConfigModelsPost**](doc/V1Api.md#apiv1configmodelspost) | **POST** /api/v1/config/models | s.handleSaveModelsConfig
+[*V1Api*](doc/V1Api.md) | [**apiV1ConfigModelsStructuredPut**](doc/V1Api.md#apiv1configmodelsstructuredput) | **PUT** /api/v1/config/models/structured | s.handlePutModelsStructured
 [*V1Api*](doc/V1Api.md) | [**apiV1ConfigNormalizePost**](doc/V1Api.md#apiv1confignormalizepost) | **POST** /api/v1/config/normalize | s.handleNormalizeConfig
+[*V1Api*](doc/V1Api.md) | [**apiV1ConfigOrchestratorGet**](doc/V1Api.md#apiv1configorchestratorget) | **GET** /api/v1/config/orchestrator | s.handleGetOrchestratorConfig
+[*V1Api*](doc/V1Api.md) | [**apiV1ConfigUiStatePut**](doc/V1Api.md#apiv1configuistateput) | **PUT** /api/v1/config/ui-state | s.handleSaveUIState
 [*V1Api*](doc/V1Api.md) | [**apiV1DaemonRestartPost**](doc/V1Api.md#apiv1daemonrestartpost) | **POST** /api/v1/daemon/restart | s.handleDaemonRestart
 [*V1Api*](doc/V1Api.md) | [**apiV1DaemonStartPost**](doc/V1Api.md#apiv1daemonstartpost) | **POST** /api/v1/daemon/start | s.handleDaemonStart
 [*V1Api*](doc/V1Api.md) | [**apiV1DaemonStatusGet**](doc/V1Api.md#apiv1daemonstatusget) | **GET** /api/v1/daemon/status | s.handleDaemonStatus
 [*V1Api*](doc/V1Api.md) | [**apiV1DaemonStopPost**](doc/V1Api.md#apiv1daemonstoppost) | **POST** /api/v1/daemon/stop | s.handleDaemonStop
+[*V1Api*](doc/V1Api.md) | [**apiV1DispatchIdResultsGet**](doc/V1Api.md#apiv1dispatchidresultsget) | **GET** /api/v1/dispatch/{id}/results | s.handleDispatchResults
+[*V1Api*](doc/V1Api.md) | [**apiV1DispatchIdStatusGet**](doc/V1Api.md#apiv1dispatchidstatusget) | **GET** /api/v1/dispatch/{id}/status | s.handleDispatchStatus
+[*V1Api*](doc/V1Api.md) | [**apiV1DispatchPost**](doc/V1Api.md#apiv1dispatchpost) | **POST** /api/v1/dispatch | s.handleDispatchSubmit
+[*V1Api*](doc/V1Api.md) | [**apiV1EvalRunsGet**](doc/V1Api.md#apiv1evalrunsget) | **GET** /api/v1/eval/runs/ | h.handleGet
+[*V1Api*](doc/V1Api.md) | [**apiV1EvalRunsPost**](doc/V1Api.md#apiv1evalrunspost) | **POST** /api/v1/eval/runs | h.handleRun
+[*V1Api*](doc/V1Api.md) | [**apiV1ExecutionsGet**](doc/V1Api.md#apiv1executionsget) | **GET** /api/v1/executions | s.handleExecutionRuns
+[*V1Api*](doc/V1Api.md) | [**apiV1ExecutionsHistogramGet**](doc/V1Api.md#apiv1executionshistogramget) | **GET** /api/v1/executions/histogram | s.handleExecutionHistogram
+[*V1Api*](doc/V1Api.md) | [**apiV1FilesystemBrowseGet**](doc/V1Api.md#apiv1filesystembrowseget) | **GET** /api/v1/filesystem/browse | s.handleFilesystemBrowse
 [*V1Api*](doc/V1Api.md) | [**apiV1HealthGet**](doc/V1Api.md#apiv1healthget) | **GET** /api/v1/health | s.handleHealth
+[*V1Api*](doc/V1Api.md) | [**apiV1InstructionsGet**](doc/V1Api.md#apiv1instructionsget) | **GET** /api/v1/instructions/ | h.handleGetByID
+[*V1Api*](doc/V1Api.md) | [**apiV1InstructionsPost**](doc/V1Api.md#apiv1instructionspost) | **POST** /api/v1/instructions | h.handleCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1InstructionsPreviewPost**](doc/V1Api.md#apiv1instructionspreviewpost) | **POST** /api/v1/instructions/preview | h.handlePreview
+[*V1Api*](doc/V1Api.md) | [**apiV1IntakeStatusGet**](doc/V1Api.md#apiv1intakestatusget) | **GET** /api/v1/intake/status | s.handleIntakeStatus
+[*V1Api*](doc/V1Api.md) | [**apiV1McpServersNameDelete**](doc/V1Api.md#apiv1mcpserversnamedelete) | **DELETE** /api/v1/mcp/servers/{name} | s.handleMCPServerDelete
+[*V1Api*](doc/V1Api.md) | [**apiV1McpServersNameEnabledPut**](doc/V1Api.md#apiv1mcpserversnameenabledput) | **PUT** /api/v1/mcp/servers/{name}/enabled | s.handleMCPServerSetEnabled
+[*V1Api*](doc/V1Api.md) | [**apiV1McpServersPost**](doc/V1Api.md#apiv1mcpserverspost) | **POST** /api/v1/mcp/servers | s.handleMCPServersCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryAutoClaimsGet**](doc/V1Api.md#apiv1memoryautoclaimsget) | **GET** /api/v1/memory/auto-claims | s.handleEpistemicListAutoClaims
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryAutoClaimsPurgePost**](doc/V1Api.md#apiv1memoryautoclaimspurgepost) | **POST** /api/v1/memory/auto-claims/purge | s.handleEpistemicPurgeAutoClaims
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryCanonicalGet**](doc/V1Api.md#apiv1memorycanonicalget) | **GET** /api/v1/memory/canonical | s.handleEpistemicFindCanonical
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryClaimsIdPromotePost**](doc/V1Api.md#apiv1memoryclaimsidpromotepost) | **POST** /api/v1/memory/claims/{id}/promote | s.handleEpistemicPromoteClaim
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryClaimsIdRejectPost**](doc/V1Api.md#apiv1memoryclaimsidrejectpost) | **POST** /api/v1/memory/claims/{id}/reject | s.handleEpistemicRejectClaim
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryClaimsPost**](doc/V1Api.md#apiv1memoryclaimspost) | **POST** /api/v1/memory/claims | s.handleEpistemicRetainClaim
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryDecisionsIdReviewPost**](doc/V1Api.md#apiv1memorydecisionsidreviewpost) | **POST** /api/v1/memory/decisions/{id}/review | s.handleEpistemicRecordReview
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryDecisionsPost**](doc/V1Api.md#apiv1memorydecisionspost) | **POST** /api/v1/memory/decisions | s.handleEpistemicRetainDecision
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryExportPost**](doc/V1Api.md#apiv1memoryexportpost) | **POST** /api/v1/memory/export | s.handleMemoryExport
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryFactsGet**](doc/V1Api.md#apiv1memoryfactsget) | **GET** /api/v1/memory/facts | s.handleMemoryFacts
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryPredictionsIdResolvePost**](doc/V1Api.md#apiv1memorypredictionsidresolvepost) | **POST** /api/v1/memory/predictions/{id}/resolve | s.handleEpistemicMarkResolved
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryPredictionsPost**](doc/V1Api.md#apiv1memorypredictionspost) | **POST** /api/v1/memory/predictions | s.handleEpistemicRetainPrediction
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryQueryPost**](doc/V1Api.md#apiv1memoryquerypost) | **POST** /api/v1/memory/query | s.handleMemoryQuery
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryRecentGet**](doc/V1Api.md#apiv1memoryrecentget) | **GET** /api/v1/memory/recent | s.handleMemoryRecent
+[*V1Api*](doc/V1Api.md) | [**apiV1MemoryReviewQueueGet**](doc/V1Api.md#apiv1memoryreviewqueueget) | **GET** /api/v1/memory/review-queue | s.handleEpistemicReviewQueue
+[*V1Api*](doc/V1Api.md) | [**apiV1MemorySupersedePost**](doc/V1Api.md#apiv1memorysupersedepost) | **POST** /api/v1/memory/supersede | s.handleEpistemicMarkSuperseded
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryVectorIdDelete**](doc/V1Api.md#apiv1memoryvectoriddelete) | **DELETE** /api/v1/memory/vector/{id} | s.handleMemoryVectorDelete
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryVectorSearchPost**](doc/V1Api.md#apiv1memoryvectorsearchpost) | **POST** /api/v1/memory/vector/search | s.handleMemoryVectorSearch
 [*V1Api*](doc/V1Api.md) | [**apiV1MemoryVectorStatsGet**](doc/V1Api.md#apiv1memoryvectorstatsget) | **GET** /api/v1/memory/vector/stats | s.handleMemoryVectorStats
@@ -109,31 +154,42 @@ Class | Method | HTTP request | Description
 [*V1Api*](doc/V1Api.md) | [**apiV1MetricsHistoricalGet**](doc/V1Api.md#apiv1metricshistoricalget) | **GET** /api/v1/metrics/historical | s.handleHistoricalMetrics
 [*V1Api*](doc/V1Api.md) | [**apiV1MetricsLiveGet**](doc/V1Api.md#apiv1metricsliveget) | **GET** /api/v1/metrics/live | s.handleLiveMetrics
 [*V1Api*](doc/V1Api.md) | [**apiV1MetricsRateLimitsGet**](doc/V1Api.md#apiv1metricsratelimitsget) | **GET** /api/v1/metrics/rate-limits | s.handleRateLimitSummary
+[*V1Api*](doc/V1Api.md) | [**apiV1MetricsReviewsGet**](doc/V1Api.md#apiv1metricsreviewsget) | **GET** /api/v1/metrics/reviews | s.handleReviewsMetrics
 [*V1Api*](doc/V1Api.md) | [**apiV1MetricsStreamGet**](doc/V1Api.md#apiv1metricsstreamget) | **GET** /api/v1/metrics/stream | s.handleMetricsStream
-[*V1Api*](doc/V1Api.md) | [**apiV1ModelsCredentialsProviderDelete**](doc/V1Api.md#apiv1modelscredentialsproviderdelete) | **DELETE** /api/v1/models/credentials/{provider} | s.handleModelsDeleteCredential
+[*V1Api*](doc/V1Api.md) | [**apiV1MetricsToolsetsHashGet**](doc/V1Api.md#apiv1metricstoolsetshashget) | **GET** /api/v1/metrics/toolsets/{hash} | s.handleToolsetGet
+[*V1Api*](doc/V1Api.md) | [**apiV1MissionsGet**](doc/V1Api.md#apiv1missionsget) | **GET** /api/v1/missions | s.handleMissionsAll
 [*V1Api*](doc/V1Api.md) | [**apiV1ModelsCredentialsProviderGet**](doc/V1Api.md#apiv1modelscredentialsproviderget) | **GET** /api/v1/models/credentials/{provider} | s.handleModelsGetCredential
-[*V1Api*](doc/V1Api.md) | [**apiV1ModelsCredentialsProviderPost**](doc/V1Api.md#apiv1modelscredentialsproviderpost) | **POST** /api/v1/models/credentials/{provider} | s.handleModelsSetCredential
 [*V1Api*](doc/V1Api.md) | [**apiV1ModelsDefaultGet**](doc/V1Api.md#apiv1modelsdefaultget) | **GET** /api/v1/models/default | s.handleModelsGetDefault
-[*V1Api*](doc/V1Api.md) | [**apiV1ModelsDefaultPost**](doc/V1Api.md#apiv1modelsdefaultpost) | **POST** /api/v1/models/default | s.handleModelsSetDefault
 [*V1Api*](doc/V1Api.md) | [**apiV1ModelsGet**](doc/V1Api.md#apiv1modelsget) | **GET** /api/v1/models | s.handleModelsList
 [*V1Api*](doc/V1Api.md) | [**apiV1ModelsProviderModelDelete**](doc/V1Api.md#apiv1modelsprovidermodeldelete) | **DELETE** /api/v1/models/{provider}/{model} | s.handleModelsRemove
 [*V1Api*](doc/V1Api.md) | [**apiV1ModelsProvidersGet**](doc/V1Api.md#apiv1modelsprovidersget) | **GET** /api/v1/models/providers | s.handleModelsProviders
-[*V1Api*](doc/V1Api.md) | [**apiV1PlansGet**](doc/V1Api.md#apiv1plansget) | **GET** /api/v1/plans | s.handlePlanList
+[*V1Api*](doc/V1Api.md) | [**apiV1NotificationsDndGet**](doc/V1Api.md#apiv1notificationsdndget) | **GET** /api/v1/notifications/dnd | s.handleNotificationsGetDND
+[*V1Api*](doc/V1Api.md) | [**apiV1PairExchangePost**](doc/V1Api.md#apiv1pairexchangepost) | **POST** /api/v1/pair/exchange | s.pairing.handleExchange
+[*V1Api*](doc/V1Api.md) | [**apiV1PairStatusGet**](doc/V1Api.md#apiv1pairstatusget) | **GET** /api/v1/pair/status | s.pairing.handleStatus
+[*V1Api*](doc/V1Api.md) | [**apiV1PendingChangesIdAcceptPost**](doc/V1Api.md#apiv1pendingchangesidacceptpost) | **POST** /api/v1/pending-changes/{id}/accept | s.handleAcceptPendingChange
+[*V1Api*](doc/V1Api.md) | [**apiV1PendingChangesIdRejectPost**](doc/V1Api.md#apiv1pendingchangesidrejectpost) | **POST** /api/v1/pending-changes/{id}/reject | s.handleRejectPendingChange
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansIdApprovePost**](doc/V1Api.md#apiv1plansidapprovepost) | **POST** /api/v1/plans/{id}/approve | s.handlePlanApprove
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansIdConfirmPost**](doc/V1Api.md#apiv1plansidconfirmpost) | **POST** /api/v1/plans/{id}/confirm | s.handlePlanConfirm
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansIdGet**](doc/V1Api.md#apiv1plansidget) | **GET** /api/v1/plans/{id} | s.handlePlanGet
+[*V1Api*](doc/V1Api.md) | [**apiV1PlansIdHandoffsGet**](doc/V1Api.md#apiv1plansidhandoffsget) | **GET** /api/v1/plans/{id}/handoffs | s.handlePlanHandoffs
+[*V1Api*](doc/V1Api.md) | [**apiV1PlansIdPhasesGet**](doc/V1Api.md#apiv1plansidphasesget) | **GET** /api/v1/plans/{id}/phases | s.handlePlanPhases
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansIdRejectPost**](doc/V1Api.md#apiv1plansidrejectpost) | **POST** /api/v1/plans/{id}/reject | s.handlePlanReject
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansIdRevisePost**](doc/V1Api.md#apiv1plansidrevisepost) | **POST** /api/v1/plans/{id}/revise | s.handlePlanRevise
 [*V1Api*](doc/V1Api.md) | [**apiV1PlansPost**](doc/V1Api.md#apiv1planspost) | **POST** /api/v1/plans | s.handlePlanCreate
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsDetectPost**](doc/V1Api.md#apiv1projectsdetectpost) | **POST** /api/v1/projects/detect | s.handleProjectDetect
-[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsGet**](doc/V1Api.md#apiv1projectsget) | **GET** /api/v1/projects | s.handleProjectList
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdBranchesGet**](doc/V1Api.md#apiv1projectsidbranchesget) | **GET** /api/v1/projects/{id}/branches | s.handleProjectBranches
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdCheckoutPost**](doc/V1Api.md#apiv1projectsidcheckoutpost) | **POST** /api/v1/projects/{id}/checkout | s.handleProjectCheckout
-[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdDelete**](doc/V1Api.md#apiv1projectsiddelete) | **DELETE** /api/v1/projects/{id} | s.handleProjectUnregister
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdGet**](doc/V1Api.md#apiv1projectsidget) | **GET** /api/v1/projects/{id} | s.handleProjectGet
+[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdMissionsGet**](doc/V1Api.md#apiv1projectsidmissionsget) | **GET** /api/v1/projects/{id}/missions | s.handleProjectMissions
+[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdRebindPost**](doc/V1Api.md#apiv1projectsidrebindpost) | **POST** /api/v1/projects/{id}/rebind | s.handleProjectRebind
+[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdRenamePost**](doc/V1Api.md#apiv1projectsidrenamepost) | **POST** /api/v1/projects/{id}/rename | s.handleProjectRename
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdStatusGet**](doc/V1Api.md#apiv1projectsidstatusget) | **GET** /api/v1/projects/{id}/status | s.handleProjectStatus
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsIdSyncPost**](doc/V1Api.md#apiv1projectsidsyncpost) | **POST** /api/v1/projects/{id}/sync | s.handleProjectSync
+[*V1Api*](doc/V1Api.md) | [**apiV1ProjectsMkdirPost**](doc/V1Api.md#apiv1projectsmkdirpost) | **POST** /api/v1/projects/mkdir | s.handleProjectMkdir
 [*V1Api*](doc/V1Api.md) | [**apiV1ProjectsPost**](doc/V1Api.md#apiv1projectspost) | **POST** /api/v1/projects | s.handleProjectRegister
+[*V1Api*](doc/V1Api.md) | [**apiV1PromptsGet**](doc/V1Api.md#apiv1promptsget) | **GET** /api/v1/prompts | s.handlePromptsList
+[*V1Api*](doc/V1Api.md) | [**apiV1PromptsPathDelete**](doc/V1Api.md#apiv1promptspathdelete) | **DELETE** /api/v1/prompts/{path} | s.handlePromptsDelete
+[*V1Api*](doc/V1Api.md) | [**apiV1PromptsValidatePost**](doc/V1Api.md#apiv1promptsvalidatepost) | **POST** /api/v1/prompts/validate | s.handlePromptsValidate
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueFollowupPost**](doc/V1Api.md#apiv1queuefollowuppost) | **POST** /api/v1/queue/followup | s.handleQueueFollowUpRoute
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsGet**](doc/V1Api.md#apiv1queuejobsget) | **GET** /api/v1/queue/jobs | s.handleQueueList
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsIdClaimPost**](doc/V1Api.md#apiv1queuejobsidclaimpost) | **POST** /api/v1/queue/jobs/{id}/claim | s.handleQueueClaim
@@ -141,22 +197,30 @@ Class | Method | HTTP request | Description
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsIdFailPost**](doc/V1Api.md#apiv1queuejobsidfailpost) | **POST** /api/v1/queue/jobs/{id}/fail | s.handleQueueFail
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsIdGet**](doc/V1Api.md#apiv1queuejobsidget) | **GET** /api/v1/queue/jobs/{id} | s.handleQueueGet
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsIdRetryPost**](doc/V1Api.md#apiv1queuejobsidretrypost) | **POST** /api/v1/queue/jobs/{id}/retry | s.handleQueueRetry
-[*V1Api*](doc/V1Api.md) | [**apiV1QueueJobsPost**](doc/V1Api.md#apiv1queuejobspost) | **POST** /api/v1/queue/jobs | s.handleQueueEnqueue
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueStatsGet**](doc/V1Api.md#apiv1queuestatsget) | **GET** /api/v1/queue/stats | s.handleQueueStats
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueStatusIdGet**](doc/V1Api.md#apiv1queuestatusidget) | **GET** /api/v1/queue/status/{id} | s.handleQueueStatusRoute
 [*V1Api*](doc/V1Api.md) | [**apiV1QueueSteerPost**](doc/V1Api.md#apiv1queuesteerpost) | **POST** /api/v1/queue/steer | s.handleQueueSteerRoute
+[*V1Api*](doc/V1Api.md) | [**apiV1ReasoningAgentsGet**](doc/V1Api.md#apiv1reasoningagentsget) | **GET** /api/v1/reasoning/agents | s.handleReasoningListAgents
+[*V1Api*](doc/V1Api.md) | [**apiV1ReasoningBudgetsPost**](doc/V1Api.md#apiv1reasoningbudgetspost) | **POST** /api/v1/reasoning/budgets | s.handleReasoningSetBudgets
+[*V1Api*](doc/V1Api.md) | [**apiV1ReasoningTiersGet**](doc/V1Api.md#apiv1reasoningtiersget) | **GET** /api/v1/reasoning/tiers | s.handleReasoningListTiers
+[*V1Api*](doc/V1Api.md) | [**apiV1ReflectionProposalsGet**](doc/V1Api.md#apiv1reflectionproposalsget) | **GET** /api/v1/reflection/proposals | s.handleReflectionList
+[*V1Api*](doc/V1Api.md) | [**apiV1ReflectionProposalsIdApplyPost**](doc/V1Api.md#apiv1reflectionproposalsidapplypost) | **POST** /api/v1/reflection/proposals/{id}/apply | s.handleReflectionApply
+[*V1Api*](doc/V1Api.md) | [**apiV1ReflectionProposalsIdSkipPost**](doc/V1Api.md#apiv1reflectionproposalsidskippost) | **POST** /api/v1/reflection/proposals/{id}/skip | s.handleReflectionSkip
+[*V1Api*](doc/V1Api.md) | [**apiV1ReflectionRememberPost**](doc/V1Api.md#apiv1reflectionrememberpost) | **POST** /api/v1/reflection/remember | s.handleReflectionRemember
 [*V1Api*](doc/V1Api.md) | [**apiV1RuntimeRestartProviderPost**](doc/V1Api.md#apiv1runtimerestartproviderpost) | **POST** /api/v1/runtime/restart/{provider} | s.handleRuntimeRestart
 [*V1Api*](doc/V1Api.md) | [**apiV1RuntimeStartProviderPost**](doc/V1Api.md#apiv1runtimestartproviderpost) | **POST** /api/v1/runtime/start/{provider} | s.handleRuntimeStart
 [*V1Api*](doc/V1Api.md) | [**apiV1RuntimeStatusGet**](doc/V1Api.md#apiv1runtimestatusget) | **GET** /api/v1/runtime/status | s.handleRuntimeStatus
 [*V1Api*](doc/V1Api.md) | [**apiV1RuntimeStatusProviderGet**](doc/V1Api.md#apiv1runtimestatusproviderget) | **GET** /api/v1/runtime/status/{provider} | s.handleRuntimeStatusProvider
 [*V1Api*](doc/V1Api.md) | [**apiV1RuntimeStopProviderPost**](doc/V1Api.md#apiv1runtimestopproviderpost) | **POST** /api/v1/runtime/stop/{provider} | s.handleRuntimeStop
-[*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsGet**](doc/V1Api.md#apiv1schedulerjobsget) | **GET** /api/v1/scheduler/jobs | s.handleSchedulerListJobs
 [*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdDelete**](doc/V1Api.md#apiv1schedulerjobsiddelete) | **DELETE** /api/v1/scheduler/jobs/{id} | s.handleSchedulerRemoveJob
 [*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdEnablePost**](doc/V1Api.md#apiv1schedulerjobsidenablepost) | **POST** /api/v1/scheduler/jobs/{id}/enable | s.handleSchedulerEnableJob
+[*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdHistoryGet**](doc/V1Api.md#apiv1schedulerjobsidhistoryget) | **GET** /api/v1/scheduler/jobs/{id}/history | s.handleSchedulerJobHistory
 [*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdPausePost**](doc/V1Api.md#apiv1schedulerjobsidpausepost) | **POST** /api/v1/scheduler/jobs/{id}/pause | s.handleSchedulerPauseJob
 [*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdResumePost**](doc/V1Api.md#apiv1schedulerjobsidresumepost) | **POST** /api/v1/scheduler/jobs/{id}/resume | s.handleSchedulerResumeJob
+[*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsIdRunPost**](doc/V1Api.md#apiv1schedulerjobsidrunpost) | **POST** /api/v1/scheduler/jobs/{id}/run | s.handleSchedulerRunJob
 [*V1Api*](doc/V1Api.md) | [**apiV1SchedulerJobsPost**](doc/V1Api.md#apiv1schedulerjobspost) | **POST** /api/v1/scheduler/jobs | s.handleSchedulerAddJob
 [*V1Api*](doc/V1Api.md) | [**apiV1SearchPost**](doc/V1Api.md#apiv1searchpost) | **POST** /api/v1/search | s.handleSearch
+[*V1Api*](doc/V1Api.md) | [**apiV1SearchSemanticPost**](doc/V1Api.md#apiv1searchsemanticpost) | **POST** /api/v1/search/semantic | s.handleSearchSemantic
 [*V1Api*](doc/V1Api.md) | [**apiV1SecurityCheckPost**](doc/V1Api.md#apiv1securitycheckpost) | **POST** /api/v1/security/check | s.handleSecurityCheck
 [*V1Api*](doc/V1Api.md) | [**apiV1SelfimproveAnalyzePost**](doc/V1Api.md#apiv1selfimproveanalyzepost) | **POST** /api/v1/selfimprove/analyze | s.handleSelfImproveAnalyze
 [*V1Api*](doc/V1Api.md) | [**apiV1SelfimproveApplyPost**](doc/V1Api.md#apiv1selfimproveapplypost) | **POST** /api/v1/selfimprove/apply | s.handleSelfImproveApply
@@ -165,40 +229,83 @@ Class | Method | HTTP request | Description
 [*V1Api*](doc/V1Api.md) | [**apiV1SelfimproveStatusGet**](doc/V1Api.md#apiv1selfimprovestatusget) | **GET** /api/v1/selfimprove/status | s.handleSelfImproveStatus
 [*V1Api*](doc/V1Api.md) | [**apiV1SelfimproveTriggerPost**](doc/V1Api.md#apiv1selfimprovetriggerpost) | **POST** /api/v1/selfimprove/trigger | s.handleSelfImproveTrigger
 [*V1Api*](doc/V1Api.md) | [**apiV1SelfimproveValidatePost**](doc/V1Api.md#apiv1selfimprovevalidatepost) | **POST** /api/v1/selfimprove/validate | s.handleSelfImproveValidate
-[*V1Api*](doc/V1Api.md) | [**apiV1SessionsGet**](doc/V1Api.md#apiv1sessionsget) | **GET** /api/v1/sessions | s.handleSessionList
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionCollectionsIdDelete**](doc/V1Api.md#apiv1sessioncollectionsiddelete) | **DELETE** /api/v1/session-collections/{id} | s.handleSessionCollectionDelete
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionCollectionsIdMembersPost**](doc/V1Api.md#apiv1sessioncollectionsidmemberspost) | **POST** /api/v1/session-collections/{id}/members | s.handleSessionCollectionAddMember
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionCollectionsIdMembersSessionIdDelete**](doc/V1Api.md#apiv1sessioncollectionsidmemberssessioniddelete) | **DELETE** /api/v1/session-collections/{id}/members/{session_id} | s.handleSessionCollectionRemoveMember
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionCollectionsPost**](doc/V1Api.md#apiv1sessioncollectionspost) | **POST** /api/v1/session-collections | s.handleSessionCollectionCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsDesignatedGet**](doc/V1Api.md#apiv1sessionsdesignatedget) | **GET** /api/v1/sessions/designated | s.handleSessionsDesignated
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsDesignatedIdPut**](doc/V1Api.md#apiv1sessionsdesignatedidput) | **PUT** /api/v1/sessions/designated/{id} | s.handleSessionDesignatedAcknowledge
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdAcknowledgePost**](doc/V1Api.md#apiv1sessionsidacknowledgepost) | **POST** /api/v1/sessions/{id}/acknowledge | s.handleSessionAcknowledge
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdAttachPost**](doc/V1Api.md#apiv1sessionsidattachpost) | **POST** /api/v1/sessions/{id}/attach | s.handleSessionAttach
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdBranchPost**](doc/V1Api.md#apiv1sessionsidbranchpost) | **POST** /api/v1/sessions/{id}/branch | s.handleSessionBranch
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdBranchesGet**](doc/V1Api.md#apiv1sessionsidbranchesget) | **GET** /api/v1/sessions/{id}/branches | s.handleSessionBranches
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdBudgetGet**](doc/V1Api.md#apiv1sessionsidbudgetget) | **GET** /api/v1/sessions/{id}/budget | s.handleGetBudgetStatus
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdCompactPost**](doc/V1Api.md#apiv1sessionsidcompactpost) | **POST** /api/v1/sessions/{id}/compact | s.handleSessionCompact
-[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdDelete**](doc/V1Api.md#apiv1sessionsiddelete) | **DELETE** /api/v1/sessions/{id} | s.handleSessionDelete
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdDesignationGet**](doc/V1Api.md#apiv1sessionsiddesignationget) | **GET** /api/v1/sessions/{id}/designation | s.handleSessionDesignationGet
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdDetachPost**](doc/V1Api.md#apiv1sessionsiddetachpost) | **POST** /api/v1/sessions/{id}/detach | s.handleSessionDetach
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdDispatchTraceGet**](doc/V1Api.md#apiv1sessionsiddispatchtraceget) | **GET** /api/v1/sessions/{id}/dispatch-trace | s.handleSessionTrace
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdExportGet**](doc/V1Api.md#apiv1sessionsidexportget) | **GET** /api/v1/sessions/{id}/export | s.handleSessionExport
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdForkPost**](doc/V1Api.md#apiv1sessionsidforkpost) | **POST** /api/v1/sessions/{id}/fork | s.handleSessionFork
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdGet**](doc/V1Api.md#apiv1sessionsidget) | **GET** /api/v1/sessions/{id} | s.handleSessionGet
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdLineageGet**](doc/V1Api.md#apiv1sessionsidlineageget) | **GET** /api/v1/sessions/{id}/lineage | s.handleSessionLineage
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdMessagesGet**](doc/V1Api.md#apiv1sessionsidmessagesget) | **GET** /api/v1/sessions/{id}/messages | s.handleSessionMessages
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdPlansGet**](doc/V1Api.md#apiv1sessionsidplansget) | **GET** /api/v1/sessions/{id}/plans | s.handleSessionPlans
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdResumePost**](doc/V1Api.md#apiv1sessionsidresumepost) | **POST** /api/v1/sessions/{id}/resume | s.handleSessionResume
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdStateGet**](doc/V1Api.md#apiv1sessionsidstateget) | **GET** /api/v1/sessions/{id}/state | s.handleGetAgentState
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdTraceGet**](doc/V1Api.md#apiv1sessionsidtraceget) | **GET** /api/v1/sessions/{id}/trace | s.handleSessionTrace
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsIdTreeGet**](doc/V1Api.md#apiv1sessionsidtreeget) | **GET** /api/v1/sessions/{id}/tree | s.handleSessionTree
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsMostRecentGet**](doc/V1Api.md#apiv1sessionsmostrecentget) | **GET** /api/v1/sessions/most-recent | s.handleSessionMostRecent
 [*V1Api*](doc/V1Api.md) | [**apiV1SessionsPost**](doc/V1Api.md#apiv1sessionspost) | **POST** /api/v1/sessions | s.handleSessionCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1SessionsSidPendingChangesGet**](doc/V1Api.md#apiv1sessionssidpendingchangesget) | **GET** /api/v1/sessions/{sid}/pending-changes | s.handleListPendingChanges
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupApplyPost**](doc/V1Api.md#apiv1setupapplypost) | **POST** /api/v1/setup/apply | s.handleSetupApply
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupCatalogGet**](doc/V1Api.md#apiv1setupcatalogget) | **GET** /api/v1/setup/catalog | s.handleSetupCatalog
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupCredentialsProviderGet**](doc/V1Api.md#apiv1setupcredentialsproviderget) | **GET** /api/v1/setup/credentials/{provider} | s.handleSetupCredentialGet
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupDevicesGet**](doc/V1Api.md#apiv1setupdevicesget) | **GET** /api/v1/setup/devices | s.handleSetupDevices
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupDevicesIdDelete**](doc/V1Api.md#apiv1setupdevicesiddelete) | **DELETE** /api/v1/setup/devices/{id} | s.handleSetupDeviceRevoke
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupPairCodePost**](doc/V1Api.md#apiv1setuppaircodepost) | **POST** /api/v1/setup/pair/code | s.handleSetupPairCode
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupPairExchangePost**](doc/V1Api.md#apiv1setuppairexchangepost) | **POST** /api/v1/setup/pair/exchange | s.handleSetupPairExchange
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupPlanPost**](doc/V1Api.md#apiv1setupplanpost) | **POST** /api/v1/setup/plan | s.handleSetupPlan
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupRunsIdGet**](doc/V1Api.md#apiv1setuprunsidget) | **GET** /api/v1/setup/runs/{id} | s.handleSetupRun
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupStatusGet**](doc/V1Api.md#apiv1setupstatusget) | **GET** /api/v1/setup/status | s.handleSetupStatus
+[*V1Api*](doc/V1Api.md) | [**apiV1SetupVerifyPost**](doc/V1Api.md#apiv1setupverifypost) | **POST** /api/v1/setup/verify | s.handleSetupVerify
+[*V1Api*](doc/V1Api.md) | [**apiV1SkillsEvolvePost**](doc/V1Api.md#apiv1skillsevolvepost) | **POST** /api/v1/skills/evolve | s.handleSkillsEvolve
 [*V1Api*](doc/V1Api.md) | [**apiV1SkillsGet**](doc/V1Api.md#apiv1skillsget) | **GET** /api/v1/skills | s.handleSkillsList
+[*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugArchivePost**](doc/V1Api.md#apiv1skillsslugarchivepost) | **POST** /api/v1/skills/{slug}/archive | s.handleSkillsArchive
 [*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugExecutePost**](doc/V1Api.md#apiv1skillsslugexecutepost) | **POST** /api/v1/skills/{slug}/execute | s.handleSkillsExecute
 [*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugGet**](doc/V1Api.md#apiv1skillsslugget) | **GET** /api/v1/skills/{slug} | s.handleSkillsGet
+[*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugHistoryGet**](doc/V1Api.md#apiv1skillsslughistoryget) | **GET** /api/v1/skills/{slug}/history | s.handleSkillsHistory
+[*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugRestorePost**](doc/V1Api.md#apiv1skillsslugrestorepost) | **POST** /api/v1/skills/{slug}/restore | s.handleSkillsRestore
 [*V1Api*](doc/V1Api.md) | [**apiV1SkillsSlugUiGet**](doc/V1Api.md#apiv1skillssluguiget) | **GET** /api/v1/skills/{slug}/ui | s.handleSkillUI
+[*V1Api*](doc/V1Api.md) | [**apiV1SkillsStatsGet**](doc/V1Api.md#apiv1skillsstatsget) | **GET** /api/v1/skills/stats | s.handleSkillsStats
+[*V1Api*](doc/V1Api.md) | [**apiV1SlackInteractionsPost**](doc/V1Api.md#apiv1slackinteractionspost) | **POST** /api/v1/slack/interactions | s.slackInteractions.ServeHTTP
 [*V1Api*](doc/V1Api.md) | [**apiV1TasksGet**](doc/V1Api.md#apiv1tasksget) | **GET** /api/v1/tasks | s.handleTaskList
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdApprovePost**](doc/V1Api.md#apiv1tasksidapprovepost) | **POST** /api/v1/tasks/{id}/approve | s.handleTaskApprove
 [*V1Api*](doc/V1Api.md) | [**apiV1TasksIdCancelPost**](doc/V1Api.md#apiv1tasksidcancelpost) | **POST** /api/v1/tasks/{id}/cancel | s.handleTaskCancel
-[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdDelete**](doc/V1Api.md#apiv1tasksiddelete) | **DELETE** /api/v1/tasks/{id} | s.handleTaskDelete
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdDraftGet**](doc/V1Api.md#apiv1tasksiddraftget) | **GET** /api/v1/tasks/{id}/draft | s.handleTaskDraft
 [*V1Api*](doc/V1Api.md) | [**apiV1TasksIdGet**](doc/V1Api.md#apiv1tasksidget) | **GET** /api/v1/tasks/{id} | s.handleTaskGet
-[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdPut**](doc/V1Api.md#apiv1tasksidput) | **PUT** /api/v1/tasks/{id} | s.handleTaskUpdate
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdLinkSessionPost**](doc/V1Api.md#apiv1tasksidlinksessionpost) | **POST** /api/v1/tasks/{id}/link-session | s.handleTaskLinkSession
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdRejectPost**](doc/V1Api.md#apiv1tasksidrejectpost) | **POST** /api/v1/tasks/{id}/reject | s.handleTaskReject
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdSealPost**](doc/V1Api.md#apiv1tasksidsealpost) | **POST** /api/v1/tasks/{id}/seal | s.handleTaskSeal
 [*V1Api*](doc/V1Api.md) | [**apiV1TasksIdStepsGet**](doc/V1Api.md#apiv1tasksidstepsget) | **GET** /api/v1/tasks/{id}/steps | s.handleTaskSteps
-[*V1Api*](doc/V1Api.md) | [**apiV1TasksPost**](doc/V1Api.md#apiv1taskspost) | **POST** /api/v1/tasks | s.handleTaskCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksIdUnlinkSessionPost**](doc/V1Api.md#apiv1tasksidunlinksessionpost) | **POST** /api/v1/tasks/{id}/unlink-session | s.handleTaskUnlinkSession
+[*V1Api*](doc/V1Api.md) | [**apiV1TasksStepsStepIdToolCallsGet**](doc/V1Api.md#apiv1tasksstepsstepidtoolcallsget) | **GET** /api/v1/tasks/steps/{step_id}/tool-calls | s.handleStepToolCalls
+[*V1Api*](doc/V1Api.md) | [**apiV1TemplatesGet**](doc/V1Api.md#apiv1templatesget) | **GET** /api/v1/templates | s.handleTemplatesList
+[*V1Api*](doc/V1Api.md) | [**apiV1TemplatesNameGet**](doc/V1Api.md#apiv1templatesnameget) | **GET** /api/v1/templates/{name} | s.handleTemplatesGet
+[*V1Api*](doc/V1Api.md) | [**apiV1TemplatesNameInvokePost**](doc/V1Api.md#apiv1templatesnameinvokepost) | **POST** /api/v1/templates/{name}/invoke | s.handleTemplatesInvoke
 [*V1Api*](doc/V1Api.md) | [**apiV1TerminalClearPost**](doc/V1Api.md#apiv1terminalclearpost) | **POST** /api/v1/terminal/clear | s.handleTerminalClear
 [*V1Api*](doc/V1Api.md) | [**apiV1TerminalExecPost**](doc/V1Api.md#apiv1terminalexecpost) | **POST** /api/v1/terminal/exec | s.handleTerminalExec
 [*V1Api*](doc/V1Api.md) | [**apiV1TerminalHistoryGet**](doc/V1Api.md#apiv1terminalhistoryget) | **GET** /api/v1/terminal/history | s.handleTerminalHistory
 [*V1Api*](doc/V1Api.md) | [**apiV1TerminalSessionsGet**](doc/V1Api.md#apiv1terminalsessionsget) | **GET** /api/v1/terminal/sessions | s.handleTerminalSessions
+[*V1Api*](doc/V1Api.md) | [**apiV1ThemesPost**](doc/V1Api.md#apiv1themespost) | **POST** /api/v1/themes | s.handleThemesPost
+[*V1Api*](doc/V1Api.md) | [**apiV1UploadsIdGet**](doc/V1Api.md#apiv1uploadsidget) | **GET** /api/v1/uploads/{id} | s.handleUploadGet
+[*V1Api*](doc/V1Api.md) | [**apiV1UploadsIdMetadataGet**](doc/V1Api.md#apiv1uploadsidmetadataget) | **GET** /api/v1/uploads/{id}/metadata | s.handleUploadMetadata
+[*V1Api*](doc/V1Api.md) | [**apiV1UploadsPost**](doc/V1Api.md#apiv1uploadspost) | **POST** /api/v1/uploads | s.handleUploadCreate
+[*V1Api*](doc/V1Api.md) | [**apiV1UsageRollupGet**](doc/V1Api.md#apiv1usagerollupget) | **GET** /api/v1/usage/rollup | s.handleUsageRollup
+[*V1Api*](doc/V1Api.md) | [**apiV1UsageSessionIdGet**](doc/V1Api.md#apiv1usagesessionidget) | **GET** /api/v1/usage/session/{id} | s.handleUsageSession
 [*V1Api*](doc/V1Api.md) | [**apiV1WorkersIdDelete**](doc/V1Api.md#apiv1workersiddelete) | **DELETE** /api/v1/workers/{id} | s.handleWorkerRemove
 [*V1Api*](doc/V1Api.md) | [**apiV1WorkersPost**](doc/V1Api.md#apiv1workerspost) | **POST** /api/v1/workers | s.handleWorkerAdd
 [*V1Api*](doc/V1Api.md) | [**apiV1WorkersScalePost**](doc/V1Api.md#apiv1workersscalepost) | **POST** /api/v1/workers/scale | s.handleWorkerScale
 [*V1Api*](doc/V1Api.md) | [**apiV1WorkersStatsGet**](doc/V1Api.md#apiv1workersstatsget) | **GET** /api/v1/workers/stats | s.handleWorkerStats
-[*WebSocketApi*](doc/WebSocketApi.md) | [**getWebSocket**](doc/WebSocketApi.md#getwebsocket) | **GET** /ws | WebSocket connection for real-time updates
 
 
 ## Documentation For Models
@@ -207,26 +314,29 @@ Class | Method | HTTP request | Description
  - [AddJobResponse](doc/AddJobResponse.md)
  - [AddWorkerRequest](doc/AddWorkerRequest.md)
  - [AgentJobConfig](doc/AgentJobConfig.md)
- - [AgentProgressEvent](doc/AgentProgressEvent.md)
  - [ApplyImprovementRequest](doc/ApplyImprovementRequest.md)
  - [ApprovePlanRequest](doc/ApprovePlanRequest.md)
+ - [ArchiveSessionRequest](doc/ArchiveSessionRequest.md)
  - [AttachSessionRequest](doc/AttachSessionRequest.md)
  - [AttendeeInfo](doc/AttendeeInfo.md)
- - [AuditEntry](doc/AuditEntry.md)
- - [AuditRequest](doc/AuditRequest.md)
+ - [BotContextImpl](doc/BotContextImpl.md)
  - [BranchSessionRequest](doc/BranchSessionRequest.md)
+ - [BridgeInfo](doc/BridgeInfo.md)
  - [BusService](doc/BusService.md)
  - [BusStatsResponse](doc/BusStatsResponse.md)
+ - [CLIPushChannel](doc/CLIPushChannel.md)
  - [CacheInspectResult](doc/CacheInspectResult.md)
  - [CacheService](doc/CacheService.md)
  - [CacheStatsResponse](doc/CacheStatsResponse.md)
  - [CalendarEvent](doc/CalendarEvent.md)
  - [CalendarService](doc/CalendarService.md)
- - [CancelRequest](doc/CancelRequest.md)
  - [CancelTaskRequest](doc/CancelTaskRequest.md)
+ - [CapturedLogRecord](doc/CapturedLogRecord.md)
+ - [ChannelRegistry](doc/ChannelRegistry.md)
  - [ChatRequest](doc/ChatRequest.md)
  - [ChatResponse](doc/ChatResponse.md)
  - [ChatService](doc/ChatService.md)
+ - [ChatSubmitRequest](doc/ChatSubmitRequest.md)
  - [CheckRequest](doc/CheckRequest.md)
  - [CheckResponse](doc/CheckResponse.md)
  - [ClaimRequest](doc/ClaimRequest.md)
@@ -241,27 +351,40 @@ Class | Method | HTTP request | Description
  - [CreatePlanRequest](doc/CreatePlanRequest.md)
  - [CreateSessionRequest](doc/CreateSessionRequest.md)
  - [CreateTaskRequest](doc/CreateTaskRequest.md)
+ - [DNDConfig](doc/DNDConfig.md)
  - [DaemonService](doc/DaemonService.md)
  - [DaemonStatus](doc/DaemonStatus.md)
  - [DeletePipelineRequest](doc/DeletePipelineRequest.md)
  - [DeleteSessionRequest](doc/DeleteSessionRequest.md)
  - [DeleteTaskRequest](doc/DeleteTaskRequest.md)
+ - [DesignatedSessionSummary](doc/DesignatedSessionSummary.md)
  - [DetachSessionRequest](doc/DetachSessionRequest.md)
+ - [EffectsBusCounter](doc/EffectsBusCounter.md)
+ - [EmployeeExplain](doc/EmployeeExplain.md)
+ - [EmployeeService](doc/EmployeeService.md)
  - [EnableJobRequest](doc/EnableJobRequest.md)
  - [EnqueueRequest](doc/EnqueueRequest.md)
  - [ExecuteRequest](doc/ExecuteRequest.md)
  - [ExecuteResult](doc/ExecuteResult.md)
  - [FailRequest](doc/FailRequest.md)
+ - [FakeEmployeeExplainResolver](doc/FakeEmployeeExplainResolver.md)
  - [FollowUpRequest](doc/FollowUpRequest.md)
  - [ForkSessionRequest](doc/ForkSessionRequest.md)
  - [GenerateImprovementRequest](doc/GenerateImprovementRequest.md)
  - [GetMessagesRequest](doc/GetMessagesRequest.md)
  - [GetRequest](doc/GetRequest.md)
+ - [GetSessionByConversationIDRequest](doc/GetSessionByConversationIDRequest.md)
  - [GetSessionRequest](doc/GetSessionRequest.md)
+ - [GetStepByIDRequest](doc/GetStepByIDRequest.md)
  - [GetTaskRequest](doc/GetTaskRequest.md)
  - [GetTaskStepsRequest](doc/GetTaskStepsRequest.md)
  - [GetTreeRequest](doc/GetTreeRequest.md)
+ - [GroupsService](doc/GroupsService.md)
+ - [HTTPPushChannel](doc/HTTPPushChannel.md)
  - [InvalidateRequest](doc/InvalidateRequest.md)
+ - [JobDetailResponse](doc/JobDetailResponse.md)
+ - [JobHistoryResponse](doc/JobHistoryResponse.md)
+ - [LinkSessionRequest](doc/LinkSessionRequest.md)
  - [ListBranchesRequest](doc/ListBranchesRequest.md)
  - [ListEventsRequest](doc/ListEventsRequest.md)
  - [ListEventsResponse](doc/ListEventsResponse.md)
@@ -269,11 +392,14 @@ Class | Method | HTTP request | Description
  - [ListOptions](doc/ListOptions.md)
  - [ListRequest](doc/ListRequest.md)
  - [ListSessionsRequest](doc/ListSessionsRequest.md)
+ - [LogCaptureHandler](doc/LogCaptureHandler.md)
  - [MemoryQueryRequest](doc/MemoryQueryRequest.md)
  - [MemoryResult](doc/MemoryResult.md)
  - [MemoryService](doc/MemoryService.md)
  - [ModelInfo](doc/ModelInfo.md)
  - [ModelService](doc/ModelService.md)
+ - [NotificationPreferences](doc/NotificationPreferences.md)
+ - [NotificationRateLimiter](doc/NotificationRateLimiter.md)
  - [PaginatedResponse](doc/PaginatedResponse.md)
  - [PauseJobRequest](doc/PauseJobRequest.md)
  - [Pipeline](doc/Pipeline.md)
@@ -285,11 +411,24 @@ Class | Method | HTTP request | Description
  - [PipelineStepStatus](doc/PipelineStepStatus.md)
  - [PlanService](doc/PlanService.md)
  - [ProjectService](doc/ProjectService.md)
+ - [PromptDetail](doc/PromptDetail.md)
+ - [PromptDirs](doc/PromptDirs.md)
+ - [PromptEntry](doc/PromptEntry.md)
+ - [PromptService](doc/PromptService.md)
  - [ProviderInfo](doc/ProviderInfo.md)
  - [PublishRequest](doc/PublishRequest.md)
+ - [PushEntry](doc/PushEntry.md)
+ - [PushHistory](doc/PushHistory.md)
+ - [PushMessage](doc/PushMessage.md)
+ - [PushRequest](doc/PushRequest.md)
+ - [PushResult](doc/PushResult.md)
+ - [PushService](doc/PushService.md)
  - [QueueService](doc/QueueService.md)
  - [QueueStatusRequest](doc/QueueStatusRequest.md)
  - [QueueStatusResponse](doc/QueueStatusResponse.md)
+ - [QuotaNotification](doc/QuotaNotification.md)
+ - [QuotaNotifier](doc/QuotaNotifier.md)
+ - [ReflectionService](doc/ReflectionService.md)
  - [RegisterProjectRequest](doc/RegisterProjectRequest.md)
  - [RejectImprovementRequest](doc/RejectImprovementRequest.md)
  - [RejectPlanRequest](doc/RejectPlanRequest.md)
@@ -299,19 +438,29 @@ Class | Method | HTTP request | Description
  - [ResumeSessionRequest](doc/ResumeSessionRequest.md)
  - [RetryRequest](doc/RetryRequest.md)
  - [RevisePlanRequest](doc/RevisePlanRequest.md)
+ - [RunJobRequest](doc/RunJobRequest.md)
  - [RuntimeService](doc/RuntimeService.md)
  - [RuntimeStatusResponse](doc/RuntimeStatusResponse.md)
  - [ScaleWorkersRequest](doc/ScaleWorkersRequest.md)
  - [SchedulerService](doc/SchedulerService.md)
+ - [SearchMessagesRequest](doc/SearchMessagesRequest.md)
  - [SearchRequest](doc/SearchRequest.md)
  - [SearchResult](doc/SearchResult.md)
  - [SearchService](doc/SearchService.md)
+ - [SecurityAlertEvent](doc/SecurityAlertEvent.md)
+ - [SecurityNotification](doc/SecurityNotification.md)
+ - [SecurityNotifier](doc/SecurityNotifier.md)
  - [SecurityService](doc/SecurityService.md)
  - [SelfImproveService](doc/SelfImproveService.md)
+ - [SemanticSearchRequest](doc/SemanticSearchRequest.md)
+ - [SemanticSearchResponse](doc/SemanticSearchResponse.md)
  - [ServiceError](doc/ServiceError.md)
  - [ServiceRegistry](doc/ServiceRegistry.md)
  - [SessionService](doc/SessionService.md)
+ - [SessionToolCall](doc/SessionToolCall.md)
  - [SetProjectRequest](doc/SetProjectRequest.md)
+ - [SetupRunState](doc/SetupRunState.md)
+ - [SetupService](doc/SetupService.md)
  - [ShardDetail](doc/ShardDetail.md)
  - [ShellJobConfig](doc/ShellJobConfig.md)
  - [SkillInfo](doc/SkillInfo.md)
@@ -319,11 +468,16 @@ Class | Method | HTTP request | Description
  - [SkillsGetRequest](doc/SkillsGetRequest.md)
  - [SkillsListRequest](doc/SkillsListRequest.md)
  - [SkillsService](doc/SkillsService.md)
+ - [StampableQueue](doc/StampableQueue.md)
  - [StatusRequest](doc/StatusRequest.md)
  - [StatusResponse](doc/StatusResponse.md)
  - [SteerRequest](doc/SteerRequest.md)
+ - [SteerSpyChatter](doc/SteerSpyChatter.md)
+ - [StubFenceChecker](doc/StubFenceChecker.md)
+ - [TUIPushChannel](doc/TUIPushChannel.md)
  - [TaskListRequest](doc/TaskListRequest.md)
  - [TaskService](doc/TaskService.md)
+ - [TelegramPushChannel](doc/TelegramPushChannel.md)
  - [TemplateInfo](doc/TemplateInfo.md)
  - [TemplatesClearRequest](doc/TemplatesClearRequest.md)
  - [TemplatesClearResult](doc/TemplatesClearResult.md)
@@ -334,19 +488,24 @@ Class | Method | HTTP request | Description
  - [TemplatesService](doc/TemplatesService.md)
  - [TerminalService](doc/TerminalService.md)
  - [TerminalSession](doc/TerminalSession.md)
+ - [TierSpec](doc/TierSpec.md)
  - [TriggerRequest](doc/TriggerRequest.md)
  - [UIActionDef](doc/UIActionDef.md)
  - [UIFieldDef](doc/UIFieldDef.md)
+ - [UnlinkSessionRequest](doc/UnlinkSessionRequest.md)
+ - [UpdateDescriptionRequest](doc/UpdateDescriptionRequest.md)
  - [UpdateEventRequest](doc/UpdateEventRequest.md)
  - [UpdateStatusRequest](doc/UpdateStatusRequest.md)
  - [UpdateTaskRequest](doc/UpdateTaskRequest.md)
+ - [Upload](doc/Upload.md)
+ - [UploadService](doc/UploadService.md)
  - [ValidateImprovementRequest](doc/ValidateImprovementRequest.md)
+ - [ValidationError](doc/ValidationError.md)
  - [VectorSearchRequest](doc/VectorSearchRequest.md)
  - [VectorSearchResult](doc/VectorSearchResult.md)
  - [VectorStats](doc/VectorStats.md)
  - [VectorStoreRequest](doc/VectorStoreRequest.md)
- - [WSSubscribeMessage](doc/WSSubscribeMessage.md)
- - [WSUnsubscribeMessage](doc/WSUnsubscribeMessage.md)
+ - [WorkerInfo](doc/WorkerInfo.md)
  - [WorkerService](doc/WorkerService.md)
  - [WorkerStatsResponse](doc/WorkerStatsResponse.md)
 

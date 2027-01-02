@@ -20,41 +20,19 @@ class _$DaemonStatus extends DaemonStatus {
   @override
   final int tokensRemaining;
   @override
+  final int hourlyTokenLimit;
+  @override
+  final int dailyTokenLimit;
+  @override
   final num budgetUsed;
   @override
   final num budgetRemaining;
   @override
-  final int? hourlyUsed;
-  @override
-  final int? hourlyRemaining;
-  @override
-  final int? dailyUsed;
-  @override
-  final int? dailyRemaining;
-  @override
-  final int? rpmCurrent;
-  @override
-  final int? rpmLimit;
-  @override
-  final num? dailyCostUsed;
-  @override
-  final num? dailyCostLimit;
-  @override
-  final num? hourlyCostUsed;
-  @override
-  final num? hourlyCostLimit;
-  @override
-  final num? perTaskCost;
-  @override
-  final int? perTaskBudget;
-  @override
-  final num? perSessionCost;
-  @override
-  final int? perSessionBudget;
-  @override
   final int registeredMethods;
   @override
   final int busSubscribers;
+  @override
+  final String? runtimes;
 
   factory _$DaemonStatus([void Function(DaemonStatusBuilder)? updates]) =>
       (DaemonStatusBuilder()..update(updates))._build();
@@ -66,24 +44,13 @@ class _$DaemonStatus extends DaemonStatus {
       this.model,
       required this.tokensUsed,
       required this.tokensRemaining,
+      required this.hourlyTokenLimit,
+      required this.dailyTokenLimit,
       required this.budgetUsed,
       required this.budgetRemaining,
-      this.hourlyUsed,
-      this.hourlyRemaining,
-      this.dailyUsed,
-      this.dailyRemaining,
-      this.rpmCurrent,
-      this.rpmLimit,
-      this.dailyCostUsed,
-      this.dailyCostLimit,
-      this.hourlyCostUsed,
-      this.hourlyCostLimit,
-      this.perTaskCost,
-      this.perTaskBudget,
-      this.perSessionCost,
-      this.perSessionBudget,
       required this.registeredMethods,
-      required this.busSubscribers})
+      required this.busSubscribers,
+      this.runtimes})
       : super._();
   @override
   DaemonStatus rebuild(void Function(DaemonStatusBuilder) updates) =>
@@ -102,24 +69,13 @@ class _$DaemonStatus extends DaemonStatus {
         model == other.model &&
         tokensUsed == other.tokensUsed &&
         tokensRemaining == other.tokensRemaining &&
+        hourlyTokenLimit == other.hourlyTokenLimit &&
+        dailyTokenLimit == other.dailyTokenLimit &&
         budgetUsed == other.budgetUsed &&
         budgetRemaining == other.budgetRemaining &&
-        hourlyUsed == other.hourlyUsed &&
-        hourlyRemaining == other.hourlyRemaining &&
-        dailyUsed == other.dailyUsed &&
-        dailyRemaining == other.dailyRemaining &&
-        rpmCurrent == other.rpmCurrent &&
-        rpmLimit == other.rpmLimit &&
-        dailyCostUsed == other.dailyCostUsed &&
-        dailyCostLimit == other.dailyCostLimit &&
-        hourlyCostUsed == other.hourlyCostUsed &&
-        hourlyCostLimit == other.hourlyCostLimit &&
-        perTaskCost == other.perTaskCost &&
-        perTaskBudget == other.perTaskBudget &&
-        perSessionCost == other.perSessionCost &&
-        perSessionBudget == other.perSessionBudget &&
         registeredMethods == other.registeredMethods &&
-        busSubscribers == other.busSubscribers;
+        busSubscribers == other.busSubscribers &&
+        runtimes == other.runtimes;
   }
 
   @override
@@ -131,24 +87,13 @@ class _$DaemonStatus extends DaemonStatus {
     _$hash = $jc(_$hash, model.hashCode);
     _$hash = $jc(_$hash, tokensUsed.hashCode);
     _$hash = $jc(_$hash, tokensRemaining.hashCode);
+    _$hash = $jc(_$hash, hourlyTokenLimit.hashCode);
+    _$hash = $jc(_$hash, dailyTokenLimit.hashCode);
     _$hash = $jc(_$hash, budgetUsed.hashCode);
     _$hash = $jc(_$hash, budgetRemaining.hashCode);
-    _$hash = $jc(_$hash, hourlyUsed.hashCode);
-    _$hash = $jc(_$hash, hourlyRemaining.hashCode);
-    _$hash = $jc(_$hash, dailyUsed.hashCode);
-    _$hash = $jc(_$hash, dailyRemaining.hashCode);
-    _$hash = $jc(_$hash, rpmCurrent.hashCode);
-    _$hash = $jc(_$hash, rpmLimit.hashCode);
-    _$hash = $jc(_$hash, dailyCostUsed.hashCode);
-    _$hash = $jc(_$hash, dailyCostLimit.hashCode);
-    _$hash = $jc(_$hash, hourlyCostUsed.hashCode);
-    _$hash = $jc(_$hash, hourlyCostLimit.hashCode);
-    _$hash = $jc(_$hash, perTaskCost.hashCode);
-    _$hash = $jc(_$hash, perTaskBudget.hashCode);
-    _$hash = $jc(_$hash, perSessionCost.hashCode);
-    _$hash = $jc(_$hash, perSessionBudget.hashCode);
     _$hash = $jc(_$hash, registeredMethods.hashCode);
     _$hash = $jc(_$hash, busSubscribers.hashCode);
+    _$hash = $jc(_$hash, runtimes.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -162,24 +107,13 @@ class _$DaemonStatus extends DaemonStatus {
           ..add('model', model)
           ..add('tokensUsed', tokensUsed)
           ..add('tokensRemaining', tokensRemaining)
+          ..add('hourlyTokenLimit', hourlyTokenLimit)
+          ..add('dailyTokenLimit', dailyTokenLimit)
           ..add('budgetUsed', budgetUsed)
           ..add('budgetRemaining', budgetRemaining)
-          ..add('hourlyUsed', hourlyUsed)
-          ..add('hourlyRemaining', hourlyRemaining)
-          ..add('dailyUsed', dailyUsed)
-          ..add('dailyRemaining', dailyRemaining)
-          ..add('rpmCurrent', rpmCurrent)
-          ..add('rpmLimit', rpmLimit)
-          ..add('dailyCostUsed', dailyCostUsed)
-          ..add('dailyCostLimit', dailyCostLimit)
-          ..add('hourlyCostUsed', hourlyCostUsed)
-          ..add('hourlyCostLimit', hourlyCostLimit)
-          ..add('perTaskCost', perTaskCost)
-          ..add('perTaskBudget', perTaskBudget)
-          ..add('perSessionCost', perSessionCost)
-          ..add('perSessionBudget', perSessionBudget)
           ..add('registeredMethods', registeredMethods)
-          ..add('busSubscribers', busSubscribers))
+          ..add('busSubscribers', busSubscribers)
+          ..add('runtimes', runtimes))
         .toString();
   }
 }
@@ -194,8 +128,7 @@ class DaemonStatusBuilder
 
   int? _pid;
   int? get pid => _$this._pid;
-  set pid(int? pid) =>
-      _$this._pid = pid;
+  set pid(int? pid) => _$this._pid = pid;
 
   num? _uptimeSeconds;
   num? get uptimeSeconds => _$this._uptimeSeconds;
@@ -204,8 +137,7 @@ class DaemonStatusBuilder
 
   String? _model;
   String? get model => _$this._model;
-  set model(String? model) =>
-      _$this._model = model;
+  set model(String? model) => _$this._model = model;
 
   int? _tokensUsed;
   int? get tokensUsed => _$this._tokensUsed;
@@ -216,6 +148,16 @@ class DaemonStatusBuilder
   set tokensRemaining(int? tokensRemaining) =>
       _$this._tokensRemaining = tokensRemaining;
 
+  int? _hourlyTokenLimit;
+  int? get hourlyTokenLimit => _$this._hourlyTokenLimit;
+  set hourlyTokenLimit(int? hourlyTokenLimit) =>
+      _$this._hourlyTokenLimit = hourlyTokenLimit;
+
+  int? _dailyTokenLimit;
+  int? get dailyTokenLimit => _$this._dailyTokenLimit;
+  set dailyTokenLimit(int? dailyTokenLimit) =>
+      _$this._dailyTokenLimit = dailyTokenLimit;
+
   num? _budgetUsed;
   num? get budgetUsed => _$this._budgetUsed;
   set budgetUsed(num? budgetUsed) => _$this._budgetUsed = budgetUsed;
@@ -224,71 +166,6 @@ class DaemonStatusBuilder
   num? get budgetRemaining => _$this._budgetRemaining;
   set budgetRemaining(num? budgetRemaining) =>
       _$this._budgetRemaining = budgetRemaining;
-
-  int? _hourlyUsed;
-  int? get hourlyUsed => _$this._hourlyUsed;
-  set hourlyUsed(int? hourlyUsed) => _$this._hourlyUsed = hourlyUsed;
-
-  int? _hourlyRemaining;
-  int? get hourlyRemaining => _$this._hourlyRemaining;
-  set hourlyRemaining(int? hourlyRemaining) =>
-      _$this._hourlyRemaining = hourlyRemaining;
-
-  int? _dailyUsed;
-  int? get dailyUsed => _$this._dailyUsed;
-  set dailyUsed(int? dailyUsed) => _$this._dailyUsed = dailyUsed;
-
-  int? _dailyRemaining;
-  int? get dailyRemaining => _$this._dailyRemaining;
-  set dailyRemaining(int? dailyRemaining) =>
-      _$this._dailyRemaining = dailyRemaining;
-
-  int? _rpmCurrent;
-  int? get rpmCurrent => _$this._rpmCurrent;
-  set rpmCurrent(int? rpmCurrent) => _$this._rpmCurrent = rpmCurrent;
-
-  int? _rpmLimit;
-  int? get rpmLimit => _$this._rpmLimit;
-  set rpmLimit(int? rpmLimit) => _$this._rpmLimit = rpmLimit;
-
-  num? _dailyCostUsed;
-  num? get dailyCostUsed => _$this._dailyCostUsed;
-  set dailyCostUsed(num? dailyCostUsed) =>
-      _$this._dailyCostUsed = dailyCostUsed;
-
-  num? _dailyCostLimit;
-  num? get dailyCostLimit => _$this._dailyCostLimit;
-  set dailyCostLimit(num? dailyCostLimit) =>
-      _$this._dailyCostLimit = dailyCostLimit;
-
-  num? _hourlyCostUsed;
-  num? get hourlyCostUsed => _$this._hourlyCostUsed;
-  set hourlyCostUsed(num? hourlyCostUsed) =>
-      _$this._hourlyCostUsed = hourlyCostUsed;
-
-  num? _hourlyCostLimit;
-  num? get hourlyCostLimit => _$this._hourlyCostLimit;
-  set hourlyCostLimit(num? hourlyCostLimit) =>
-      _$this._hourlyCostLimit = hourlyCostLimit;
-
-  num? _perTaskCost;
-  num? get perTaskCost => _$this._perTaskCost;
-  set perTaskCost(num? perTaskCost) => _$this._perTaskCost = perTaskCost;
-
-  int? _perTaskBudget;
-  int? get perTaskBudget => _$this._perTaskBudget;
-  set perTaskBudget(int? perTaskBudget) =>
-      _$this._perTaskBudget = perTaskBudget;
-
-  num? _perSessionCost;
-  num? get perSessionCost => _$this._perSessionCost;
-  set perSessionCost(num? perSessionCost) =>
-      _$this._perSessionCost = perSessionCost;
-
-  int? _perSessionBudget;
-  int? get perSessionBudget => _$this._perSessionBudget;
-  set perSessionBudget(int? perSessionBudget) =>
-      _$this._perSessionBudget = perSessionBudget;
 
   int? _registeredMethods;
   int? get registeredMethods => _$this._registeredMethods;
@@ -299,6 +176,10 @@ class DaemonStatusBuilder
   int? get busSubscribers => _$this._busSubscribers;
   set busSubscribers(int? busSubscribers) =>
       _$this._busSubscribers = busSubscribers;
+
+  String? _runtimes;
+  String? get runtimes => _$this._runtimes;
+  set runtimes(String? runtimes) => _$this._runtimes = runtimes;
 
   DaemonStatusBuilder() {
     DaemonStatus._defaults(this);
@@ -313,24 +194,13 @@ class DaemonStatusBuilder
       _model = $v.model;
       _tokensUsed = $v.tokensUsed;
       _tokensRemaining = $v.tokensRemaining;
+      _hourlyTokenLimit = $v.hourlyTokenLimit;
+      _dailyTokenLimit = $v.dailyTokenLimit;
       _budgetUsed = $v.budgetUsed;
       _budgetRemaining = $v.budgetRemaining;
-      _hourlyUsed = $v.hourlyUsed;
-      _hourlyRemaining = $v.hourlyRemaining;
-      _dailyUsed = $v.dailyUsed;
-      _dailyRemaining = $v.dailyRemaining;
-      _rpmCurrent = $v.rpmCurrent;
-      _rpmLimit = $v.rpmLimit;
-      _dailyCostUsed = $v.dailyCostUsed;
-      _dailyCostLimit = $v.dailyCostLimit;
-      _hourlyCostUsed = $v.hourlyCostUsed;
-      _hourlyCostLimit = $v.hourlyCostLimit;
-      _perTaskCost = $v.perTaskCost;
-      _perTaskBudget = $v.perTaskBudget;
-      _perSessionCost = $v.perSessionCost;
-      _perSessionBudget = $v.perSessionBudget;
       _registeredMethods = $v.registeredMethods;
       _busSubscribers = $v.busSubscribers;
+      _runtimes = $v.runtimes;
       _$v = null;
     }
     return this;
@@ -361,28 +231,19 @@ class DaemonStatusBuilder
               tokensUsed, r'DaemonStatus', 'tokensUsed'),
           tokensRemaining: BuiltValueNullFieldError.checkNotNull(
               tokensRemaining, r'DaemonStatus', 'tokensRemaining'),
+          hourlyTokenLimit: BuiltValueNullFieldError.checkNotNull(
+              hourlyTokenLimit, r'DaemonStatus', 'hourlyTokenLimit'),
+          dailyTokenLimit: BuiltValueNullFieldError.checkNotNull(
+              dailyTokenLimit, r'DaemonStatus', 'dailyTokenLimit'),
           budgetUsed: BuiltValueNullFieldError.checkNotNull(
               budgetUsed, r'DaemonStatus', 'budgetUsed'),
           budgetRemaining: BuiltValueNullFieldError.checkNotNull(
               budgetRemaining, r'DaemonStatus', 'budgetRemaining'),
-          hourlyUsed: hourlyUsed,
-          hourlyRemaining: hourlyRemaining,
-          dailyUsed: dailyUsed,
-          dailyRemaining: dailyRemaining,
-          rpmCurrent: rpmCurrent,
-          rpmLimit: rpmLimit,
-          dailyCostUsed: dailyCostUsed,
-          dailyCostLimit: dailyCostLimit,
-          hourlyCostUsed: hourlyCostUsed,
-          hourlyCostLimit: hourlyCostLimit,
-          perTaskCost: perTaskCost,
-          perTaskBudget: perTaskBudget,
-          perSessionCost: perSessionCost,
-          perSessionBudget: perSessionBudget,
           registeredMethods: BuiltValueNullFieldError.checkNotNull(
               registeredMethods, r'DaemonStatus', 'registeredMethods'),
           busSubscribers: BuiltValueNullFieldError.checkNotNull(
               busSubscribers, r'DaemonStatus', 'busSubscribers'),
+          runtimes: runtimes,
         );
     replace(_$result);
     return _$result;

@@ -23,6 +23,8 @@ type SearchService struct {
 	TaskRegistry map[string]interface{} `json:"taskRegistry,omitempty"`
 	MemoryMgr map[string]interface{} `json:"memoryMgr,omitempty"`
 	PlanStore map[string]interface{} `json:"planStore,omitempty"`
+	// searchArchives is the configured default for include_archives
+	SearchArchives *bool `json:"searchArchives,omitempty"`
 }
 
 // NewSearchService instantiates a new SearchService object
@@ -172,6 +174,38 @@ func (o *SearchService) SetPlanStore(v map[string]interface{}) {
 	o.PlanStore = v
 }
 
+// GetSearchArchives returns the SearchArchives field value if set, zero value otherwise.
+func (o *SearchService) GetSearchArchives() bool {
+	if o == nil || IsNil(o.SearchArchives) {
+		var ret bool
+		return ret
+	}
+	return *o.SearchArchives
+}
+
+// GetSearchArchivesOk returns a tuple with the SearchArchives field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SearchService) GetSearchArchivesOk() (*bool, bool) {
+	if o == nil || IsNil(o.SearchArchives) {
+		return nil, false
+	}
+	return o.SearchArchives, true
+}
+
+// HasSearchArchives returns a boolean if a field has been set.
+func (o *SearchService) HasSearchArchives() bool {
+	if o != nil && !IsNil(o.SearchArchives) {
+		return true
+	}
+
+	return false
+}
+
+// SetSearchArchives gets a reference to the given bool and assigns it to the SearchArchives field.
+func (o *SearchService) SetSearchArchives(v bool) {
+	o.SearchArchives = &v
+}
+
 func (o SearchService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -193,6 +227,9 @@ func (o SearchService) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.PlanStore) {
 		toSerialize["planStore"] = o.PlanStore
+	}
+	if !IsNil(o.SearchArchives) {
+		toSerialize["searchArchives"] = o.SearchArchives
 	}
 	return toSerialize, nil
 }

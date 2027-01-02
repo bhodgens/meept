@@ -1071,6 +1071,13 @@ aggressiveness = 0.5
 }
 ```
 
+Models edits hot-reload: saving via `PUT /api/v1/config/models/structured`,
+`POST /api/v1/config/models` or SIGHUP applies new slots, aliases and
+providers to the running daemon without a restart. Context lengths are
+auto-detected from provider APIs (on by default), persisted in
+`$MEEPT_HOME/model_metadata.db`, and fill blank config values; an explicit
+user `context_limit` always wins.
+
 **API:**
 ```go
 client := llm.NewAnthropicClient(config, opts...)

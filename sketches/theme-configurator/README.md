@@ -124,3 +124,6 @@ viewport 1440x900, then 1100 for an overflow check). 72/72 checks pass:
   `success`/`info` in the text group). the sketch follows the badge spec for
   what rows get badges but uses the same contrast math.
 - `tokens.json5` comment in `meept` has a typo: "the blue blueInfo value".
+
+**Decision: not recorded here.** The shipped editor lives in Settings; which
+of these sketches it came from was not written down when it landed.

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Automations · mockup</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 var(--mono);height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;gap:16px;padding:10px 14px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.8px} h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}.pill.warn b{color:var(--run)}.pill.bad b{color:var(--err)}
+.btn{font:11px var(--mono);padding:4px 10px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer}
+.btn.pri{border-color:var(--accent);color:var(--accent)}
+.strip{display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.chip{font:11px var(--mono);padding:3px 10px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+.chip.on{border-color:var(--accent);color:var(--accent);background:#1b1207}
+input{font:11px var(--mono);background:#0a0a0e;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;width:220px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 470px;flex:1;min-height:0}
+.list{overflow:auto;border-right:1px solid var(--border)}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 132px 118px 70px 34px;gap:10px;align-items:center;
+padding:10px 14px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.row:hover{background:var(--panel2)}.row.sel{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+.row.off .nm{color:var(--muted)}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{color:var(--faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sched{color:var(--muted);font-size:11px}
+.next{color:var(--faint);font-size:11px;text-align:right;white-space:nowrap}
+.sw{width:32px;height:16px;border:1px solid var(--border-h);border-radius:10px;position:relative;cursor:pointer;background:#0a0a0e;margin:6px 0}
+.sw i{position:absolute;top:1px;left:1px;width:12px;height:12px;border-radius:50%;background:var(--faint);transition:.12s}
+.sw.on{border-color:var(--accent);background:#1b1207}.sw.on i{left:17px;background:var(--accent)}
+.kebab{color:var(--muted);text-align:center;cursor:pointer;padding:6px 0;font-size:15px}.kebab:hover{color:var(--text)}
+.detail{overflow:auto;background:var(--panel)}
+.dh{padding:12px 16px;border-bottom:1px solid var(--border)}
+.dh .t{font-size:14px;margin-bottom:5px}
+.dh .m{display:flex;gap:12px;color:var(--muted);font-size:11px;flex-wrap:wrap}
+.badge{font-size:10px;padding:1px 7px;border-radius:4px;border:1px solid var(--border)}
+.b-on{color:var(--pos);border-color:#064a33}.b-pause{color:var(--run);border-color:#4a3f00}.b-end{color:var(--faint)}
+section{padding:12px 16px;border-bottom:1px solid #1a1a20}
+section h3{font-size:10px;letter-spacing:.8px;color:var(--faint);font-weight:normal;margin-bottom:9px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;font-size:12px}
+.kv span:nth-child(odd){color:var(--faint)}
+.rec{display:grid;grid-template-columns:96px 1fr 66px 54px;gap:8px;font-size:11px;color:var(--muted);
+padding:5px 0;border-bottom:1px dashed #1c1c22}
+.rec b{font-weight:normal;color:var(--text)}
+.ok{color:var(--pos)}.bad{color:var(--err)}.warn{color:var(--run)}
+.acts{display:flex;gap:8px;padding:12px 16px}
+.note{position:static;flex:0 0 auto;align-self:center;margin:0 0 6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px}
+</style></head><body>
+<div class="topbar">
+  <div><div class="eyebrow">RAIL › AUTOMATIONS</div><h1>automations</h1></div>
+  <div class="sp"></div>
+  <span class="pill">enabled<b id="cOn">3</b></span>
+  <span class="pill warn">paused<b id="cPause">1</b></span>
+  <span class="pill">next run<b id="cNext">in 4m</b></span>
+  <button class="btn pri" onclick="alert('new automation (mock)')">+ new automation</button>
+</div>
+<div class="strip">
+  <button class="chip on" data-f="all" onclick="pick(this)">all</button>
+  <button class="chip" data-f="enabled" onclick="pick(this)">enabled</button>
+  <button class="chip" data-f="paused" onclick="pick(this)">paused</button>
+  <button class="chip" data-f="ended" onclick="pick(this)">ended</button>
+  <div class="sp"></div>
+  <input id="q" placeholder="filter automations…" oninput="render()">
+</div>
+<main>
+  <div class="list" id="list"></div>
+  <div class="detail" id="detail"></div>
+</main>
+<div class="note">automations mockup · toggles flip live · chips + search filter · click a row for rules and records</div>
+<script>
+const AUTO=[
+ {id:'j-daily',name:'nightly regression sweep',sched:'daily at 09:00',next:'in 4m',state:'enabled',target:'agent.coder · gate: make test',
+  last:{at:'yesterday 09:00',outcome:'ok',dur:'6m12'},runs:[['09:00','ok','6m12','148/148'],['08:00','ok','5m58','148/148'],['07:00','failed','1m02','42/148']]},
+ {id:'j-triage',name:'intake triage',sched:'every 15m',next:'in 11m',state:'enabled',target:'employee.triage · queue intake',
+  last:{at:'12m ago',outcome:'ok',dur:'22s'},runs:[['12m','ok','22s','3 jobs'],['27m','ok','19s','1 job'],['42m','warn','31s','5 jobs']]},
+ {id:'j-digest',name:'weekly digest',sched:'mon 08:00',next:'in 2d',state:'enabled',target:'agent.analyst · email',
+  last:{at:'mon 08:00',outcome:'ok',dur:'48s'},runs:[['mon','ok','48s','1 mail'],['-7d','ok','51s','1 mail'],['-14d','failed','2s','smtp 535']]},
+ {id:'j-prune',name:'archive prune',sched:'daily at 03:30',next:'paused',state:'paused',target:'daemon · session.prune(30d)',
+  last:{at:'3d ago',outcome:'ok',dur:'1m40'},runs:[['-3d','ok','1m40','412 rows'],['-4d','ok','1m33','388 rows']]},
+ {id:'j-onboard',name:'onboarding checklist',sched:'one-shot',next:'ended',state:'ended',target:'agent.coder · 6 steps',
+  last:{at:'12-21',outcome:'ok',dur:'9m'},runs:[['12-21','ok','9m','6/6']]},
+];
+let filter='all',sel=0;
+function pick(el){document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));el.classList.add('on');filter=el.dataset.f;sel=0;render()}
+function cls(o){return o==='ok'?'ok':o==='failed'?'bad':'warn'}
+function render(){
+  const q=document.getElementById('q').value.toLowerCase();
+  const rows=AUTO.filter(a=>(filter==='all'||a.state===filter)&&(a.name+a.target+a.sched).toLowerCase().includes(q));
+  document.getElementById('list').innerHTML=rows.map((a,i)=>`<div class="row ${i===sel?'sel':''} ${a.state!=='enabled'?'off':''}" onclick="sel=${i};render()">
+    <span class="sw ${a.state==='enabled'?'on':''}" onclick="event.stopPropagation();toggle('${a.id}')"><i></i></span>
+    <span><span class="nm">${a.name}</span><div class="sub">${a.target}</div></span>
+    <span class="sched">${a.sched}</span>
+    <span class="sub">last: <span class="${cls(a.last.outcome)}">${a.last.outcome}</span> · ${a.last.dur}</span>
+    <span class="next">${a.next}</span>
+    <span class="kebab" onclick="event.stopPropagation();alert('run now · pause · delete')">⋯</span></div>`).join('')
+    || `<div style="padding:24px 14px;color:var(--faint)">no automations match this filter · <span style="color:var(--accent);cursor:pointer" onclick="filter='all';render()">show all</span></div>`;
+  const a=rows[sel]||rows[0]; if(!a){document.getElementById('detail').innerHTML='';return}
+  const b=a.state==='enabled'?'b-on':a.state==='paused'?'b-pause':'b-end';
+  document.getElementById('detail').innerHTML=`
+   <div class="dh"><div class="t">${a.name}</div><div class="m">
+     <span class="badge ${b}">${a.state}</span><span>${a.sched}</span><span>next ${a.next}</span></div></div>
+   <section><h3>RULE</h3><div class="kv">
+     <span>trigger</span><span>${a.sched}</span>
+     <span>target</span><span>${a.target}</span>
+     <span>on failure</span><span>retry once, then notify</span>
+     <span>permissions</span><span>read-only · no shell</span></div></section>
+   <section><h3>RECENT RECORDS</h3>
+     ${a.runs.map(r=>`<div class="rec"><b>${r[0]}</b><span class="${cls(r[1])}">${r[1]}</span><span>${r[2]}</span><span>${r[3]}</span></div>`).join('')}</section>
+   <div class="acts"><button class="btn pri" onclick="alert('run now (mock)')">run now</button>
+     <button class="btn" onclick="toggle('${a.id}')">${a.state==='enabled'?'pause':'resume'}</button>
+     <button class="btn" onclick="alert('delete requires confirm (mock)')">delete</button></div>`}
+function toggle(id){const a=AUTO.find(x=>x.id===id);a.state=a.state==='enabled'?'paused':'enabled';a.next=a.state==='enabled'?'in 15m':'paused';
+document.getElementById('cOn').textContent=AUTO.filter(x=>x.state==='enabled').length;
+document.getElementById('cPause').textContent=AUTO.filter(x=>x.state==='paused').length;render()}
+render();
+</script></body></html>

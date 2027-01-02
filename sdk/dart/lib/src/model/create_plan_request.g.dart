@@ -82,18 +82,15 @@ class CreatePlanRequestBuilder
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   String? _projectId;
   String? get projectId => _$this._projectId;
-  set projectId(String? projectId) =>
-      _$this._projectId = projectId;
+  set projectId(String? projectId) => _$this._projectId = projectId;
 
   String? _projectPath;
   String? get projectPath => _$this._projectPath;
-  set projectPath(String? projectPath) =>
-      _$this._projectPath = projectPath;
+  set projectPath(String? projectPath) => _$this._projectPath = projectPath;
 
   String? _sessionId;
   String? get sessionId => _$this._sessionId;

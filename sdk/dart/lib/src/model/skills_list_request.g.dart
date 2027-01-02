@@ -16,8 +16,7 @@ class _$SkillsListRequest extends SkillsListRequest {
           [void Function(SkillsListRequestBuilder)? updates]) =>
       (SkillsListRequestBuilder()..update(updates))._build();
 
-  _$SkillsListRequest._({this.category, this.limit})
-      : super._();
+  _$SkillsListRequest._({this.category, this.limit}) : super._();
   @override
   SkillsListRequest rebuild(void Function(SkillsListRequestBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -58,13 +57,11 @@ class SkillsListRequestBuilder
 
   String? _category;
   String? get category => _$this._category;
-  set category(String? category) =>
-      _$this._category = category;
+  set category(String? category) => _$this._category = category;
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   SkillsListRequestBuilder() {
     SkillsListRequest._defaults(this);

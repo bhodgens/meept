@@ -114,13 +114,11 @@ class CommandHistoryBuilder
 
   String? _output;
   String? get output => _$this._output;
-  set output(String? output) =>
-      _$this._output = output;
+  set output(String? output) => _$this._output = output;
 
   String? _stderr;
   String? get stderr => _$this._stderr;
-  set stderr(String? stderr) =>
-      _$this._stderr = stderr;
+  set stderr(String? stderr) => _$this._stderr = stderr;
 
   int? _exitCode;
   int? get exitCode => _$this._exitCode;

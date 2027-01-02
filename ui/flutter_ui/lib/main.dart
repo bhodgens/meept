@@ -20,6 +20,7 @@ import 'theme/palette_provider.dart';
 import 'theme/user_tokens.dart';
 import 'core/constants.dart';
 import 'core/deep_link_listener.dart';
+import 'core/platform/platform_target.dart' show isDesktopPlatform;
 import 'core/router.dart';
 import 'features/pairing/pairing_gate.dart';
 import 'features/settings/settings_surface_state.dart';
@@ -79,10 +80,11 @@ void main() async {
   // activatePaletteName) still repaints the direct `CyberpunkColors.*` reads.
   bindPaletteToThemeName(appProviderContainer);
 
-  // Restore saved window size/position on desktop platforms
-  await WindowGeometryService.initialize();
-  if (!kIsWeb) {
-    // Desktop-only: window management
+  // Desktop-only: restore saved window size/position and window management.
+  // Gated on isDesktopPlatform (not !kIsWeb): window_manager has no iOS
+  // implementation, so the mobile path skips every window call.
+  if (isDesktopPlatform) {
+    await WindowGeometryService.initialize();
     // Intercept the native close button so we can persist geometry
     await windowManager.setPreventClose(true);
     windowManager.addListener(WindowCloseHandler(appProviderContainer));

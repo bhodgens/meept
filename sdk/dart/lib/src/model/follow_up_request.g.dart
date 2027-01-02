@@ -12,15 +12,13 @@ class _$FollowUpRequest extends FollowUpRequest {
   @override
   final String conversationId;
   @override
-  final String? source;
+  final String? source_;
 
   factory _$FollowUpRequest([void Function(FollowUpRequestBuilder)? updates]) =>
       (FollowUpRequestBuilder()..update(updates))._build();
 
   _$FollowUpRequest._(
-      {required this.message,
-      required this.conversationId,
-      this.source})
+      {required this.message, required this.conversationId, this.source_})
       : super._();
   @override
   FollowUpRequest rebuild(void Function(FollowUpRequestBuilder) updates) =>
@@ -35,7 +33,7 @@ class _$FollowUpRequest extends FollowUpRequest {
     return other is FollowUpRequest &&
         message == other.message &&
         conversationId == other.conversationId &&
-        source == other.source;
+        source_ == other.source_;
   }
 
   @override
@@ -43,7 +41,7 @@ class _$FollowUpRequest extends FollowUpRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, message.hashCode);
     _$hash = $jc(_$hash, conversationId.hashCode);
-    _$hash = $jc(_$hash, source.hashCode);
+    _$hash = $jc(_$hash, source_.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -53,7 +51,7 @@ class _$FollowUpRequest extends FollowUpRequest {
     return (newBuiltValueToStringHelper(r'FollowUpRequest')
           ..add('message', message)
           ..add('conversationId', conversationId)
-          ..add('source', source))
+          ..add('source_', source_))
         .toString();
   }
 }
@@ -71,10 +69,9 @@ class FollowUpRequestBuilder
   set conversationId(String? conversationId) =>
       _$this._conversationId = conversationId;
 
-  String? _source;
-  String? get source => _$this._source;
-  set source(String? source) =>
-      _$this._source = source;
+  String? _source_;
+  String? get source_ => _$this._source_;
+  set source_(String? source_) => _$this._source_ = source_;
 
   FollowUpRequestBuilder() {
     FollowUpRequest._defaults(this);
@@ -85,7 +82,7 @@ class FollowUpRequestBuilder
     if ($v != null) {
       _message = $v.message;
       _conversationId = $v.conversationId;
-      _source = $v.source;
+      _source_ = $v.source_;
       _$v = null;
     }
     return this;
@@ -111,7 +108,7 @@ class FollowUpRequestBuilder
               message, r'FollowUpRequest', 'message'),
           conversationId: BuiltValueNullFieldError.checkNotNull(
               conversationId, r'FollowUpRequest', 'conversationId'),
-          source: source,
+          source_: source_,
         );
     replace(_$result);
     return _$result;

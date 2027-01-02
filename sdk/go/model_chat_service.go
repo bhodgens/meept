@@ -23,6 +23,7 @@ type ChatService struct {
 	AgentRegistry map[string]interface{} `json:"agentRegistry,omitempty"`
 	SessionStore map[string]interface{} `json:"sessionStore,omitempty"`
 	Logger map[string]interface{} `json:"logger,omitempty"`
+	Timeout map[string]interface{} `json:"timeout,omitempty"`
 }
 
 // NewChatService instantiates a new ChatService object
@@ -173,6 +174,38 @@ func (o *ChatService) SetLogger(v map[string]interface{}) {
 	o.Logger = v
 }
 
+// GetTimeout returns the Timeout field value if set, zero value otherwise.
+func (o *ChatService) GetTimeout() map[string]interface{} {
+	if o == nil || IsNil(o.Timeout) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Timeout
+}
+
+// GetTimeoutOk returns a tuple with the Timeout field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ChatService) GetTimeoutOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Timeout) {
+		return map[string]interface{}{}, false
+	}
+	return o.Timeout, true
+}
+
+// HasTimeout returns a boolean if a field has been set.
+func (o *ChatService) HasTimeout() bool {
+	if o != nil && !IsNil(o.Timeout) {
+		return true
+	}
+
+	return false
+}
+
+// SetTimeout gets a reference to the given map[string]interface{} and assigns it to the Timeout field.
+func (o *ChatService) SetTimeout(v map[string]interface{}) {
+	o.Timeout = v
+}
+
 func (o ChatService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -194,6 +227,9 @@ func (o ChatService) ToMap() (map[string]interface{}, error) {
 	}
 	if o.Logger != nil {
 		toSerialize["logger"] = o.Logger
+	}
+	if !IsNil(o.Timeout) {
+		toSerialize["timeout"] = o.Timeout
 	}
 	return toSerialize, nil
 }

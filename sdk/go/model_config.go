@@ -35,7 +35,6 @@ type Config struct {
 	Scheduler map[string]interface{} `json:"Scheduler,omitempty"`
 	CalendarClient map[string]interface{} `json:"CalendarClient,omitempty"`
 	DaemonController map[string]interface{} `json:"DaemonController,omitempty"`
-	RuntimeManager map[string]interface{} `json:"RuntimeManager,omitempty"`
 	WorkingDir *string `json:"WorkingDir,omitempty"`
 	PidFile *string `json:"PidFile,omitempty"`
 	StateDir *string `json:"StateDir,omitempty"`
@@ -43,6 +42,20 @@ type Config struct {
 	ProjectManager map[string]interface{} `json:"ProjectManager,omitempty"`
 	PlanManager map[string]interface{} `json:"PlanManager,omitempty"`
 	PlanStore map[string]interface{} `json:"PlanStore,omitempty"`
+	// FallbackPlanManager/FallbackPlanStore wire the evolver sink plan
+	FallbackPlanManager map[string]interface{} `json:"FallbackPlanManager,omitempty"`
+	FallbackPlanStore map[string]interface{} `json:"FallbackPlanStore,omitempty"`
+	RuntimeManager map[string]interface{} `json:"RuntimeManager,omitempty"`
+	ChatTimeout map[string]interface{} `json:"ChatTimeout,omitempty"`
+	UploadsDir *string `json:"UploadsDir,omitempty"`
+	UploadsMaxMB *int32 `json:"UploadsMaxMB,omitempty"`
+	UploadsTypes NullableString `json:"UploadsTypes,omitempty"`
+	EmployeeManager map[string]interface{} `json:"EmployeeManager,omitempty"`
+	ReflectionQueuePath *string `json:"ReflectionQueuePath,omitempty"`
+	// PromptDirs optionally supplies daemon-resolved prompt tier directories.
+	PromptDirs map[string]interface{} `json:"PromptDirs,omitempty"`
+	// SearchArchives is the default include_archives posture for search
+	SearchArchives *bool `json:"SearchArchives,omitempty"`
 }
 
 // NewConfig instantiates a new Config object
@@ -587,39 +600,6 @@ func (o *Config) SetDaemonController(v map[string]interface{}) {
 	o.DaemonController = v
 }
 
-// GetRuntimeManager returns the RuntimeManager field value if set, zero value otherwise (both if not set or set to explicit null).
-func (o *Config) GetRuntimeManager() map[string]interface{} {
-	if o == nil {
-		var ret map[string]interface{}
-		return ret
-	}
-	return o.RuntimeManager
-}
-
-// GetRuntimeManagerOk returns a tuple with the RuntimeManager field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-// NOTE: If the value is an explicit nil, `nil, true` will be returned
-func (o *Config) GetRuntimeManagerOk() (map[string]interface{}, bool) {
-	if o == nil || IsNil(o.RuntimeManager) {
-		return map[string]interface{}{}, false
-	}
-	return o.RuntimeManager, true
-}
-
-// HasRuntimeManager returns a boolean if a field has been set.
-func (o *Config) HasRuntimeManager() bool {
-	if o != nil && !IsNil(o.RuntimeManager) {
-		return true
-	}
-
-	return false
-}
-
-// SetRuntimeManager gets a reference to the given map[string]interface{} and assigns it to the RuntimeManager field.
-func (o *Config) SetRuntimeManager(v map[string]interface{}) {
-	o.RuntimeManager = v
-}
-
 // GetWorkingDir returns the WorkingDir field value if set, zero value otherwise.
 func (o *Config) GetWorkingDir() string {
 	if o == nil || IsNil(o.WorkingDir) {
@@ -846,6 +826,370 @@ func (o *Config) SetPlanStore(v map[string]interface{}) {
 	o.PlanStore = v
 }
 
+// GetFallbackPlanManager returns the FallbackPlanManager field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Config) GetFallbackPlanManager() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.FallbackPlanManager
+}
+
+// GetFallbackPlanManagerOk returns a tuple with the FallbackPlanManager field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Config) GetFallbackPlanManagerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.FallbackPlanManager) {
+		return map[string]interface{}{}, false
+	}
+	return o.FallbackPlanManager, true
+}
+
+// HasFallbackPlanManager returns a boolean if a field has been set.
+func (o *Config) HasFallbackPlanManager() bool {
+	if o != nil && !IsNil(o.FallbackPlanManager) {
+		return true
+	}
+
+	return false
+}
+
+// SetFallbackPlanManager gets a reference to the given map[string]interface{} and assigns it to the FallbackPlanManager field.
+func (o *Config) SetFallbackPlanManager(v map[string]interface{}) {
+	o.FallbackPlanManager = v
+}
+
+// GetFallbackPlanStore returns the FallbackPlanStore field value if set, zero value otherwise.
+func (o *Config) GetFallbackPlanStore() map[string]interface{} {
+	if o == nil || IsNil(o.FallbackPlanStore) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.FallbackPlanStore
+}
+
+// GetFallbackPlanStoreOk returns a tuple with the FallbackPlanStore field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetFallbackPlanStoreOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.FallbackPlanStore) {
+		return map[string]interface{}{}, false
+	}
+	return o.FallbackPlanStore, true
+}
+
+// HasFallbackPlanStore returns a boolean if a field has been set.
+func (o *Config) HasFallbackPlanStore() bool {
+	if o != nil && !IsNil(o.FallbackPlanStore) {
+		return true
+	}
+
+	return false
+}
+
+// SetFallbackPlanStore gets a reference to the given map[string]interface{} and assigns it to the FallbackPlanStore field.
+func (o *Config) SetFallbackPlanStore(v map[string]interface{}) {
+	o.FallbackPlanStore = v
+}
+
+// GetRuntimeManager returns the RuntimeManager field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Config) GetRuntimeManager() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.RuntimeManager
+}
+
+// GetRuntimeManagerOk returns a tuple with the RuntimeManager field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Config) GetRuntimeManagerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.RuntimeManager) {
+		return map[string]interface{}{}, false
+	}
+	return o.RuntimeManager, true
+}
+
+// HasRuntimeManager returns a boolean if a field has been set.
+func (o *Config) HasRuntimeManager() bool {
+	if o != nil && !IsNil(o.RuntimeManager) {
+		return true
+	}
+
+	return false
+}
+
+// SetRuntimeManager gets a reference to the given map[string]interface{} and assigns it to the RuntimeManager field.
+func (o *Config) SetRuntimeManager(v map[string]interface{}) {
+	o.RuntimeManager = v
+}
+
+// GetChatTimeout returns the ChatTimeout field value if set, zero value otherwise.
+func (o *Config) GetChatTimeout() map[string]interface{} {
+	if o == nil || IsNil(o.ChatTimeout) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.ChatTimeout
+}
+
+// GetChatTimeoutOk returns a tuple with the ChatTimeout field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetChatTimeoutOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.ChatTimeout) {
+		return map[string]interface{}{}, false
+	}
+	return o.ChatTimeout, true
+}
+
+// HasChatTimeout returns a boolean if a field has been set.
+func (o *Config) HasChatTimeout() bool {
+	if o != nil && !IsNil(o.ChatTimeout) {
+		return true
+	}
+
+	return false
+}
+
+// SetChatTimeout gets a reference to the given map[string]interface{} and assigns it to the ChatTimeout field.
+func (o *Config) SetChatTimeout(v map[string]interface{}) {
+	o.ChatTimeout = v
+}
+
+// GetUploadsDir returns the UploadsDir field value if set, zero value otherwise.
+func (o *Config) GetUploadsDir() string {
+	if o == nil || IsNil(o.UploadsDir) {
+		var ret string
+		return ret
+	}
+	return *o.UploadsDir
+}
+
+// GetUploadsDirOk returns a tuple with the UploadsDir field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetUploadsDirOk() (*string, bool) {
+	if o == nil || IsNil(o.UploadsDir) {
+		return nil, false
+	}
+	return o.UploadsDir, true
+}
+
+// HasUploadsDir returns a boolean if a field has been set.
+func (o *Config) HasUploadsDir() bool {
+	if o != nil && !IsNil(o.UploadsDir) {
+		return true
+	}
+
+	return false
+}
+
+// SetUploadsDir gets a reference to the given string and assigns it to the UploadsDir field.
+func (o *Config) SetUploadsDir(v string) {
+	o.UploadsDir = &v
+}
+
+// GetUploadsMaxMB returns the UploadsMaxMB field value if set, zero value otherwise.
+func (o *Config) GetUploadsMaxMB() int32 {
+	if o == nil || IsNil(o.UploadsMaxMB) {
+		var ret int32
+		return ret
+	}
+	return *o.UploadsMaxMB
+}
+
+// GetUploadsMaxMBOk returns a tuple with the UploadsMaxMB field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetUploadsMaxMBOk() (*int32, bool) {
+	if o == nil || IsNil(o.UploadsMaxMB) {
+		return nil, false
+	}
+	return o.UploadsMaxMB, true
+}
+
+// HasUploadsMaxMB returns a boolean if a field has been set.
+func (o *Config) HasUploadsMaxMB() bool {
+	if o != nil && !IsNil(o.UploadsMaxMB) {
+		return true
+	}
+
+	return false
+}
+
+// SetUploadsMaxMB gets a reference to the given int32 and assigns it to the UploadsMaxMB field.
+func (o *Config) SetUploadsMaxMB(v int32) {
+	o.UploadsMaxMB = &v
+}
+
+// GetUploadsTypes returns the UploadsTypes field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Config) GetUploadsTypes() string {
+	if o == nil || IsNil(o.UploadsTypes.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.UploadsTypes.Get()
+}
+
+// GetUploadsTypesOk returns a tuple with the UploadsTypes field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Config) GetUploadsTypesOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.UploadsTypes.Get(), o.UploadsTypes.IsSet()
+}
+
+// HasUploadsTypes returns a boolean if a field has been set.
+func (o *Config) HasUploadsTypes() bool {
+	if o != nil && o.UploadsTypes.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetUploadsTypes gets a reference to the given NullableString and assigns it to the UploadsTypes field.
+func (o *Config) SetUploadsTypes(v string) {
+	o.UploadsTypes.Set(&v)
+}
+// SetUploadsTypesNil sets the value for UploadsTypes to be an explicit nil
+func (o *Config) SetUploadsTypesNil() {
+	o.UploadsTypes.Set(nil)
+}
+
+// UnsetUploadsTypes ensures that no value is present for UploadsTypes, not even an explicit nil
+func (o *Config) UnsetUploadsTypes() {
+	o.UploadsTypes.Unset()
+}
+
+// GetEmployeeManager returns the EmployeeManager field value if set, zero value otherwise.
+func (o *Config) GetEmployeeManager() map[string]interface{} {
+	if o == nil || IsNil(o.EmployeeManager) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.EmployeeManager
+}
+
+// GetEmployeeManagerOk returns a tuple with the EmployeeManager field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetEmployeeManagerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.EmployeeManager) {
+		return map[string]interface{}{}, false
+	}
+	return o.EmployeeManager, true
+}
+
+// HasEmployeeManager returns a boolean if a field has been set.
+func (o *Config) HasEmployeeManager() bool {
+	if o != nil && !IsNil(o.EmployeeManager) {
+		return true
+	}
+
+	return false
+}
+
+// SetEmployeeManager gets a reference to the given map[string]interface{} and assigns it to the EmployeeManager field.
+func (o *Config) SetEmployeeManager(v map[string]interface{}) {
+	o.EmployeeManager = v
+}
+
+// GetReflectionQueuePath returns the ReflectionQueuePath field value if set, zero value otherwise.
+func (o *Config) GetReflectionQueuePath() string {
+	if o == nil || IsNil(o.ReflectionQueuePath) {
+		var ret string
+		return ret
+	}
+	return *o.ReflectionQueuePath
+}
+
+// GetReflectionQueuePathOk returns a tuple with the ReflectionQueuePath field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetReflectionQueuePathOk() (*string, bool) {
+	if o == nil || IsNil(o.ReflectionQueuePath) {
+		return nil, false
+	}
+	return o.ReflectionQueuePath, true
+}
+
+// HasReflectionQueuePath returns a boolean if a field has been set.
+func (o *Config) HasReflectionQueuePath() bool {
+	if o != nil && !IsNil(o.ReflectionQueuePath) {
+		return true
+	}
+
+	return false
+}
+
+// SetReflectionQueuePath gets a reference to the given string and assigns it to the ReflectionQueuePath field.
+func (o *Config) SetReflectionQueuePath(v string) {
+	o.ReflectionQueuePath = &v
+}
+
+// GetPromptDirs returns the PromptDirs field value if set, zero value otherwise.
+func (o *Config) GetPromptDirs() map[string]interface{} {
+	if o == nil || IsNil(o.PromptDirs) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.PromptDirs
+}
+
+// GetPromptDirsOk returns a tuple with the PromptDirs field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetPromptDirsOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.PromptDirs) {
+		return map[string]interface{}{}, false
+	}
+	return o.PromptDirs, true
+}
+
+// HasPromptDirs returns a boolean if a field has been set.
+func (o *Config) HasPromptDirs() bool {
+	if o != nil && !IsNil(o.PromptDirs) {
+		return true
+	}
+
+	return false
+}
+
+// SetPromptDirs gets a reference to the given map[string]interface{} and assigns it to the PromptDirs field.
+func (o *Config) SetPromptDirs(v map[string]interface{}) {
+	o.PromptDirs = v
+}
+
+// GetSearchArchives returns the SearchArchives field value if set, zero value otherwise.
+func (o *Config) GetSearchArchives() bool {
+	if o == nil || IsNil(o.SearchArchives) {
+		var ret bool
+		return ret
+	}
+	return *o.SearchArchives
+}
+
+// GetSearchArchivesOk returns a tuple with the SearchArchives field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Config) GetSearchArchivesOk() (*bool, bool) {
+	if o == nil || IsNil(o.SearchArchives) {
+		return nil, false
+	}
+	return o.SearchArchives, true
+}
+
+// HasSearchArchives returns a boolean if a field has been set.
+func (o *Config) HasSearchArchives() bool {
+	if o != nil && !IsNil(o.SearchArchives) {
+		return true
+	}
+
+	return false
+}
+
+// SetSearchArchives gets a reference to the given bool and assigns it to the SearchArchives field.
+func (o *Config) SetSearchArchives(v bool) {
+	o.SearchArchives = &v
+}
+
 func (o Config) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -904,9 +1248,6 @@ func (o Config) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.DaemonController) {
 		toSerialize["DaemonController"] = o.DaemonController
 	}
-	if o.RuntimeManager != nil {
-		toSerialize["RuntimeManager"] = o.RuntimeManager
-	}
 	if !IsNil(o.WorkingDir) {
 		toSerialize["WorkingDir"] = o.WorkingDir
 	}
@@ -927,6 +1268,39 @@ func (o Config) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.PlanStore) {
 		toSerialize["PlanStore"] = o.PlanStore
+	}
+	if o.FallbackPlanManager != nil {
+		toSerialize["FallbackPlanManager"] = o.FallbackPlanManager
+	}
+	if !IsNil(o.FallbackPlanStore) {
+		toSerialize["FallbackPlanStore"] = o.FallbackPlanStore
+	}
+	if o.RuntimeManager != nil {
+		toSerialize["RuntimeManager"] = o.RuntimeManager
+	}
+	if !IsNil(o.ChatTimeout) {
+		toSerialize["ChatTimeout"] = o.ChatTimeout
+	}
+	if !IsNil(o.UploadsDir) {
+		toSerialize["UploadsDir"] = o.UploadsDir
+	}
+	if !IsNil(o.UploadsMaxMB) {
+		toSerialize["UploadsMaxMB"] = o.UploadsMaxMB
+	}
+	if o.UploadsTypes.IsSet() {
+		toSerialize["UploadsTypes"] = o.UploadsTypes.Get()
+	}
+	if !IsNil(o.EmployeeManager) {
+		toSerialize["EmployeeManager"] = o.EmployeeManager
+	}
+	if !IsNil(o.ReflectionQueuePath) {
+		toSerialize["ReflectionQueuePath"] = o.ReflectionQueuePath
+	}
+	if !IsNil(o.PromptDirs) {
+		toSerialize["PromptDirs"] = o.PromptDirs
+	}
+	if !IsNil(o.SearchArchives) {
+		toSerialize["SearchArchives"] = o.SearchArchives
 	}
 	return toSerialize, nil
 }

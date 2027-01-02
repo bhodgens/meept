@@ -15,12 +15,18 @@ class _$SearchService extends SearchService {
   final JsonObject? memoryMgr;
   @override
   final JsonObject? planStore;
+  @override
+  final bool? searchArchives;
 
   factory _$SearchService([void Function(SearchServiceBuilder)? updates]) =>
       (SearchServiceBuilder()..update(updates))._build();
 
   _$SearchService._(
-      {this.sessionStore, this.taskRegistry, this.memoryMgr, this.planStore})
+      {this.sessionStore,
+      this.taskRegistry,
+      this.memoryMgr,
+      this.planStore,
+      this.searchArchives})
       : super._();
   @override
   SearchService rebuild(void Function(SearchServiceBuilder) updates) =>
@@ -36,7 +42,8 @@ class _$SearchService extends SearchService {
         sessionStore == other.sessionStore &&
         taskRegistry == other.taskRegistry &&
         memoryMgr == other.memoryMgr &&
-        planStore == other.planStore;
+        planStore == other.planStore &&
+        searchArchives == other.searchArchives;
   }
 
   @override
@@ -46,6 +53,7 @@ class _$SearchService extends SearchService {
     _$hash = $jc(_$hash, taskRegistry.hashCode);
     _$hash = $jc(_$hash, memoryMgr.hashCode);
     _$hash = $jc(_$hash, planStore.hashCode);
+    _$hash = $jc(_$hash, searchArchives.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -56,7 +64,8 @@ class _$SearchService extends SearchService {
           ..add('sessionStore', sessionStore)
           ..add('taskRegistry', taskRegistry)
           ..add('memoryMgr', memoryMgr)
-          ..add('planStore', planStore))
+          ..add('planStore', planStore)
+          ..add('searchArchives', searchArchives))
         .toString();
   }
 }
@@ -83,6 +92,11 @@ class SearchServiceBuilder
   JsonObject? get planStore => _$this._planStore;
   set planStore(JsonObject? planStore) => _$this._planStore = planStore;
 
+  bool? _searchArchives;
+  bool? get searchArchives => _$this._searchArchives;
+  set searchArchives(bool? searchArchives) =>
+      _$this._searchArchives = searchArchives;
+
   SearchServiceBuilder() {
     SearchService._defaults(this);
   }
@@ -94,6 +108,7 @@ class SearchServiceBuilder
       _taskRegistry = $v.taskRegistry;
       _memoryMgr = $v.memoryMgr;
       _planStore = $v.planStore;
+      _searchArchives = $v.searchArchives;
       _$v = null;
     }
     return this;
@@ -119,6 +134,7 @@ class SearchServiceBuilder
           taskRegistry: taskRegistry,
           memoryMgr: memoryMgr,
           planStore: planStore,
+          searchArchives: searchArchives,
         );
     replace(_$result);
     return _$result;

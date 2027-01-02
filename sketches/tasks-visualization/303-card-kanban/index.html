@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>meept · tasks · 303-card-kanban</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-hi:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --accent:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --r:6px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:
+      radial-gradient(1100px 500px at 70% -10%, rgba(255,102,0,.055), transparent 60%),
+      radial-gradient(900px 600px at 10% 110%, rgba(0,255,170,.035), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow:hidden;
+  }
+  .mono{font-family:ui-monospace, "SF Mono", Menlo, monospace;}
+
+  /* ---------- header ---------- */
+  header{
+    height:52px; display:flex; align-items:center; gap:14px;
+    padding:0 16px; border-bottom:1px solid var(--border);
+    background:linear-gradient(180deg, var(--panel2), var(--panel));
+  }
+  header h1{font-size:14px; font-weight:600; letter-spacing:.4px;}
+  header h1 .tag{color:var(--accent); margin-right:8px;}
+  header .sub{color:var(--faint); font-size:11px;}
+  .chips{display:flex; gap:6px; margin-left:auto;}
+  .chip{
+    border:1px solid var(--border); background:var(--panel);
+    color:var(--muted); border-radius:999px; padding:3px 10px;
+    font-size:11px; cursor:pointer; user-select:none;
+    transition:border-color .12s, color .12s;
+  }
+  .chip:hover{border-color:var(--border-hi); color:var(--text);}
+  .chip.on{border-color:var(--accent); color:var(--accent);}
+  .chip .n{color:var(--faint); margin-left:4px;}
+  .chip.on .n{color:var(--accent);}
+
+  /* ---------- board ---------- */
+  #board{
+    display:flex; gap:10px; padding:12px 16px;
+    height:calc(100vh - 52px - 40px); align-items:stretch;
+  }
+  .col{
+    flex:1 1 0; min-width:150px; display:flex; flex-direction:column;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--r);
+    transition:border-color .12s, box-shadow .12s;
+  }
+  .col.drop-hover{
+    border-color:var(--accent);
+    box-shadow:0 0 0 1px var(--accent), 0 0 18px rgba(255,102,0,.18);
+  }
+  .col.hidden{display:none;}
+  .col-head{
+    padding:9px 10px; border-bottom:1px solid var(--border);
+    display:flex; align-items:baseline; gap:8px;
+  }
+  .col-head .name{font-size:12px; font-weight:600; letter-spacing:.3px;}
+  .col-head .count{font-size:11px;}
+  .col-head .hint{margin-left:auto; font-size:10px; color:var(--faint);}
+  .col-body{flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:7px;}
+  .col-body::-webkit-scrollbar{width:8px;}
+  .col-body::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+  .col-empty{color:var(--faint); font-size:11px; text-align:center; padding:18px 6px;
+    border:1px dashed var(--border); border-radius:var(--r);}
+
+  /* state dot colors */
+  .st-pending{color:var(--faint);}
+  .st-executing{color:var(--run);}
+  .st-awaiting_approval{color:var(--accent);}
+  .st-blocked{color:#c792ea;}
+  .st-completed{color:var(--pos);}
+  .st-failed{color:var(--err);}
+
+  /* ---------- card ---------- */
+  .card{
+    background:var(--panel2); border:1px solid var(--border); border-radius:var(--r);
+    padding:8px 9px; cursor:pointer; user-select:none;
+    transition:border-color .12s, transform .12s;
+  }
+  .card:hover{border-color:var(--border-hi); transform:translateY(-1px);}
+  .card.dragging{opacity:.4;}
+  .card.fly{animation:flyin .45s ease;}
+  @keyframes flyin{
+    0%{transform:translateY(-8px) scale(.97); opacity:0; box-shadow:0 0 14px rgba(255,204,0,.25);}
+    100%{transform:none; opacity:1;}
+  }
+  .card .cid{font-size:10px; color:var(--faint); letter-spacing:.2px;}
+  .card .cid .live{color:var(--run);}
+  .card .t{font-size:12px; font-weight:600; margin:2px 0 1px;}
+  .card .plan{font-size:10px; color:var(--muted);}
+  .bar{
+    height:4px; background:#0a0a0e; border:1px solid var(--border);
+    border-radius:3px; margin:6px 0 3px; overflow:hidden;
+  }
+  .bar i{display:block; height:100%; background:var(--pos); transition:width .5s ease;}
+  .bar i.part{background:var(--run);}
+  .bar i.zero{background:var(--faint); width:0;}
+  .bar i.bad{background:var(--err);}
+  .metrics{display:flex; gap:8px; font-size:10px; color:var(--muted); margin-top:2px; flex-wrap:wrap;}
+  .metrics .m{white-space:nowrap;}
+  .cardrow{display:flex; align-items:center; gap:6px; margin-top:5px;}
+  .agent{
+    font-size:10px; color:var(--muted); border:1px solid var(--border);
+    border-radius:999px; padding:1px 7px;
+  }
+  .agent::before{content:"◆ "; color:var(--faint); font-size:8px;}
+  .badge{font-size:10px; border-radius:4px; padding:1px 6px; margin-left:auto;}
+  .badge.gate{border:1px solid var(--accent); color:var(--accent); background:rgba(255,102,0,.08);}
+  .badge.gate::before{content:"🔒 ";}
+  .badge.failX{border:1px solid var(--err); color:var(--err); background:rgba(255,77,77,.08);}
+  .badge.failX::before{content:"✕ ";}
+  .badge.sub{border-color:var(--border); color:var(--muted); margin-left:0;}
+
+  /* ---------- footer (queue WIP) ---------- */
+  footer{
+    height:40px; border-top:1px solid var(--border); background:var(--panel);
+    display:flex; align-items:center; gap:14px; padding:0 16px; font-size:11px;
+    color:var(--muted); overflow-x:auto; white-space:nowrap;
+  }
+  footer .lbl{color:var(--faint); font-size:10px; letter-spacing:.5px; text-transform:uppercase;}
+  footer .q{display:flex; gap:5px; align-items:center;}
+  footer .qb{
+    border:1px solid var(--border); border-radius:4px; padding:1px 7px;
+    font-size:10px; color:var(--muted); background:var(--panel2);
+  }
+  footer .qb b{color:var(--text); margin-left:4px;}
+  footer .qb.p2{color:var(--run); border-color:rgba(255,204,0,.35);}
+  footer .qb.p3{color:var(--err); border-color:rgba(255,77,77,.35);}
+  footer .sep{color:var(--faint);}
+
+  /* ---------- drawer ---------- */
+  #scrim{
+    position:fixed; inset:0; background:rgba(0,0,0,.55); opacity:0;
+    pointer-events:none; transition:opacity .2s; z-index:40;
+  }
+  #scrim.on{opacity:1; pointer-events:auto;}
+  #drawer{
+    position:fixed; top:0; right:0; bottom:0; width:430px; z-index:41;
+    background:var(--panel); border-left:1px solid var(--border);
+    transform:translateX(103%); transition:transform .22s ease;
+    display:flex; flex-direction:column;
+    box-shadow:-18px 0 40px rgba(0,0,0,.6);
+  }
+  #drawer.on{transform:none;}
+  .dw-head{
+    padding:12px 14px; border-bottom:1px solid var(--border);
+    background:var(--panel2); display:flex; align-items:flex-start; gap:10px;
+  }
+  .dw-head h2{font-size:13px; font-weight:600; line-height:1.3;}
+  .dw-head .cid{font-size:10px; color:var(--faint); margin-top:2px;}
+  #dwClose{
+    margin-left:auto; background:none; border:1px solid var(--border);
+    color:var(--muted); border-radius:var(--r); width:24px; height:24px;
+    cursor:pointer; font-size:12px; line-height:1;
+  }
+  #dwClose:hover{border-color:var(--border-hi); color:var(--text);}
+  .dw-body{flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:14px;}
+  .dw-body::-webkit-scrollbar{width:8px;}
+  .dw-body::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+  .sect h3{
+    font-size:10px; letter-spacing:.8px; text-transform:uppercase;
+    color:var(--faint); margin-bottom:6px;
+  }
+  .kv{display:grid; grid-template-columns:118px 1fr; row-gap:4px; font-size:11px;}
+  .kv .k{color:var(--faint);}
+  .kv .v{color:var(--text); word-break:break-word;}
+  .kv .v.dim{color:var(--muted);}
+  .stepline{
+    display:flex; gap:8px; align-items:baseline; padding:5px 7px;
+    border:1px solid var(--border); border-radius:var(--r); margin-bottom:5px;
+    background:var(--panel2); font-size:11px;
+  }
+  .stepline .seq{color:var(--faint); font-size:10px; flex:0 0 22px;}
+  .stepline .desc{flex:1;}
+  .stepline .why{display:block; color:var(--accent); font-size:10px; margin-top:2px;}
+  .stp{
+    font-size:9px; border:1px solid var(--border); border-radius:3px;
+    padding:0 5px; color:var(--muted); white-space:nowrap;
+  }
+  .stp.running,.stp.scheduled{color:var(--run); border-color:rgba(255,204,0,.4);}
+  .stp.completed,.stp.approved{color:var(--pos); border-color:rgba(0,255,170,.35);}
+  .stp.failed,.stp.rejected{color:var(--err); border-color:rgba(255,77,77,.4);}
+  .stp.needs_info{color:var(--accent); border-color:var(--accent);}
+  .stp.reviewing{color:var(--accent); border-color:rgba(255,102,0,.5);}
+  .dw-actions{display:flex; gap:8px; padding:12px 14px; border-top:1px solid var(--border); background:var(--panel2);}
+  .btn{
+    flex:1; padding:7px 0; border-radius:var(--r); font-size:12px;
+    font-family:ui-monospace, Menlo, monospace; cursor:pointer;
+    border:1px solid var(--border); background:var(--panel); color:var(--muted);
+  }
+  .btn.approve{border-color:rgba(0,255,170,.5); color:var(--pos); background:rgba(0,255,170,.06);}
+  .btn.approve:hover{background:rgba(0,255,170,.14);}
+  .btn.reject{border-color:rgba(255,77,77,.5); color:var(--err); background:rgba(255,77,77,.06);}
+  .btn.reject:hover{background:rgba(255,77,77,.14);}
+  .dw-note{font-size:10px; color:var(--faint); padding:0 14px 10px; background:var(--panel2);}
+
+  /* ---------- toast ---------- */
+  #toasts{position:fixed; right:16px; bottom:52px; z-index:60; display:flex; flex-direction:column; gap:8px;}
+  .toast{
+    background:var(--panel2); border:1px solid var(--border-hi); border-left:3px solid var(--accent);
+    border-radius:var(--r); padding:8px 12px; font-size:11px; max-width:380px;
+    color:var(--text); animation:tin .2s ease;
+  }
+  .toast.pos{border-left-color:var(--pos);}
+  .toast.err{border-left-color:var(--err);}
+  .toast .mono{color:var(--muted);}
+  @keyframes tin{from{transform:translateX(12px); opacity:0;} to{transform:none; opacity:1;}}
+  .toast.out{opacity:0; transition:opacity .3s;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="tag">▚</span>meept <span style="color:var(--faint)">/</span> tasks</h1>
+  <span class="sub mono">drawer · Tasks tab · by task state</span>
+  <div class="chips" id="chips"></div>
+</header>
+
+<div id="board"></div>
+
+<footer>
+  <span class="lbl">queue wip</span>
+  <span class="q"><span class="qb">pending<b>7</b></span><span class="qb">claimed<b>2</b></span><span class="qb p2">processing<b>3</b></span><span class="qb">completed<b>41</b></span><span class="qb">failed<b>2</b></span><span class="qb p3">dead<b>1</b></span></span>
+  <span class="sep">│</span>
+  <span class="lbl">priorities</span>
+  <span class="q"><span class="qb">p1 urgent<b>2</b></span><span class="qb p2">p2 high<b>6</b></span><span class="qb">p3 normal<b>4</b></span><span class="qb">p4 low<b>1</b></span></span>
+  <span class="sep">│</span>
+  <span class="q"><span class="lbl">threshold</span> <span class="mono" style="color:var(--accent)">orchestrator.task_approval_step_threshold = 5</span></span>
+</footer>
+
+<div id="scrim"></div>
+<aside id="drawer" aria-hidden="true">
+  <div class="dw-head">
+    <div>
+      <h2 id="dwTitle"></h2>
+      <div class="cid mono" id="dwId"></div>
+    </div>
+    <button id="dwClose" title="close (Esc)">✕</button>
+  </div>
+  <div class="dw-body" id="dwBody"></div>
+  <div class="dw-actions" id="dwActions"></div>
+  <div class="dw-note" id="dwNote">RPC buttons are feints — no persistence in this mockup.</div>
+</aside>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ data */
+// Real wire fields per internal/task/task.go:49-111
+// Step states per internal/task/step.go:144-162
+const PLANS = {
+  p1:"meept ws-filter parity",
+  p2:"strategist-usa data audit",
+  p3:"longmemeval harness rerun",
+};
+const NOW = new Date("2026-12-26T14:05:00Z").getTime();
+const H = 3600e3;
+function ago(t){ const m = Math.max(1, Math.round((NOW - t)/60e3));
+  if (m < 60) return m + "m"; const h = Math.floor(m/60);
+  if (h < 48) return h + "h"; return Math.floor(h/24) + "d"; }
+function tok(n){ return n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e3 ? (n/1e3).toFixed(1) + "k" : "" + n; }
+
+const TASKS = [
+  { id:"task-20261226-0042", name:"Wire ws-filter parity tests into gate", state:"awaiting_approval",
+    plan:"p1", project_dir:"~/git/meept", goal_id:"goal-20261220-0007", assigned_agent:"cord",
+    total_jobs:6, completed_jobs:5, failed_jobs:0, token_usage:482300, linked_sessions:2,
+    created_at:NOW-31*H, started_at:NOW-29*H, updated_at:NOW-0.6*H,
+    description:"Parity harness for ws-filter replay; steps 1-5 approved, step 6 returned needs_info by reviewer.",
+    steps:[
+      {seq:1, desc:"Enumerate ws-filter fixture corpus", state:"completed", agent_id:"cord", token_usage:41200},
+      {seq:2, desc:"Diff replay outputs vs golden", state:"completed", agent_id:"cord", token_usage:88110},
+      {seq:3, desc:"Patch filter merge order", state:"completed", agent_id:"cord", token_usage:102400},
+      {seq:4, desc:"Re-run parity suite", state:"completed", agent_id:"vext", token_usage:76990},
+      {seq:5, desc:"Write gate report", state:"completed", agent_id:"cord", token_usage:51900},
+      {seq:6, desc:"Confirm filter precedence on legacy rooms", state:"needs_info", agent_id:"cord",
+       review_verdict:"needs_info", review_reason:"Reviewer needs the legacy-room fixture list before approving step 6.",
+       token_usage:3100},
+    ]},
+  { id:"task-20261226-0039", name:"Audit strategist-usa datasource inventory", state:"awaiting_approval",
+    plan:"p2", project_dir:"~/git/strategist-usa", goal_id:"goal-20261222-0011", assigned_agent:"vext",
+    total_jobs:4, completed_jobs:4, failed_jobs:0, token_usage:301500, linked_sessions:1,
+    created_at:NOW-52*H, started_at:NOW-50*H, updated_at:NOW-1.4*H,
+    description:"Full datasource sweep complete; awaiting human approval of the classification table.",
+    steps:[
+      {seq:1, desc:"Crawl datasource configs", state:"completed", agent_id:"vext", token_usage:64200},
+      {seq:2, desc:"Classify PII exposure", state:"completed", agent_id:"vext", token_usage:91800},
+      {seq:3, desc:"Cross-check retention policy", state:"completed", agent_id:"cord", token_usage:88400},
+      {seq:4, desc:"Draft audit memo", state:"reviewing", agent_id:"vext",
+       review_verdict:"pending", token_usage:57100},
+    ]},
+  { id:"task-20261226-0036", name:"Unblock flaky ws-replay fixture", state:"blocked",
+    plan:"p1", project_dir:"~/git/meept", goal_id:"goal-20261220-0007", assigned_agent:"cord",
+    total_jobs:3, completed_jobs:1, failed_jobs:1, token_usage:96400, linked_sessions:1,
+    created_at:NOW-60*H, started_at:NOW-58*H, updated_at:NOW-4*H,
+    description:"Blocked: fixture replay nondeterministic on port-2 sweeps; needs owner decision on seed policy.",
+    steps:[
+      {seq:1, desc:"Reproduce replay divergence", state:"completed", agent_id:"cord", token_usage:51200},
+      {seq:2, desc:"Bisect seed-dependent sort", state:"failed", agent_id:"cord", token_usage:33800},
+      {seq:3, desc:"Propose seed pinning policy", state:"pending", agent_id:"cord", token_usage:0},
+    ]},
+  { id:"task-20261226-0045", name:"Classify remaining 212 datasources", state:"executing",
+    plan:"p2", project_dir:"~/git/strategist-usa", goal_id:"goal-20261222-0011", assigned_agent:"vext",
+    total_jobs:8, completed_jobs:3, failed_jobs:0, token_usage:214800, linked_sessions:2,
+    created_at:NOW-9*H, started_at:NOW-8*H, updated_at:NOW-0.2*H,
+    description:"Batch classification running over the long tail of the datasource inventory.",
+    steps:[
+      {seq:1, desc:"Chunk inventory into batches", state:"completed", agent_id:"vext", token_usage:18400},
+      {seq:2, desc:"Classify batches 1-2", state:"completed", agent_id:"vext", token_usage:96300},
+      {seq:3, desc:"Classify batches 3-8", state:"running", agent_id:"vext", token_usage:100100},
+      {seq:4, desc:"Reconcile conflicts", state:"ready", agent_id:"cord", token_usage:0},
+    ]},
+  { id:"task-20261226-0044", name:"Re-run longmemeval suite post-fix", state:"testing",
+    plan:"p3", project_dir:"~/git/longmemeval", goal_id:"goal-20261218-0002", assigned_agent:"null",
+    total_jobs:5, completed_jobs:4, failed_jobs:0, token_usage:388900, linked_sessions:3,
+    created_at:NOW-13*H, started_at:NOW-12*H, updated_at:NOW-0.3*H,
+    description:"Harness rerun in test phase; scorer diff against baseline in flight.",
+    steps:[
+      {seq:1, desc:"Restore harness pin", state:"completed", agent_id:"null", token_usage:22100},
+      {seq:2, desc:"Run corpus A", state:"completed", agent_id:"null", token_usage:121400},
+      {seq:3, desc:"Run corpus B", state:"completed", agent_id:"null", token_usage:118900},
+      {seq:4, desc:"Diff scores vs baseline", state:"completed", agent_id:"cord", token_usage:96600},
+      {seq:5, desc:"Sign off rerun report", state:"reviewing", agent_id:"null", token_usage:29900},
+    ]},
+  { id:"task-20261226-0041", name:"Port ws-filter to slot-style feed", state:"executing",
+    plan:"p1", project_dir:"~/git/meept", goal_id:"goal-20261220-0007", assigned_agent:"cord",
+    total_jobs:6, completed_jobs:2, failed_jobs:1, token_usage:156700, linked_sessions:2,
+    created_at:NOW-18*H, started_at:NOW-16*H, updated_at:NOW-0.5*H,
+    description:"Grep ModelSlots-style feeds and rewire ws-filter intake so the new slot field is actually read.",
+    steps:[
+      {seq:1, desc:"Grep slot-style feed call sites", state:"completed", agent_id:"cord", token_usage:33200},
+      {seq:2, desc:"Rewire intake struct", state:"completed", agent_id:"cord", token_usage:64800},
+      {seq:3, desc:"Add regression test", state:"failed", agent_id:"cord", token_usage:21100},
+      {seq:4, desc:"Fix test after rebase", state:"running", agent_id:"cord", token_usage:37600},
+    ]},
+  { id:"task-20261226-0047", name:"Queue port-sweep followups (-p 2)", state:"pending",
+    plan:"p1", project_dir:"~/git/meept", goal_id:"goal-20261220-0007", assigned_agent:"",
+    total_jobs:4, completed_jobs:0, failed_jobs:0, token_usage:0, linked_sessions:0,
+    created_at:NOW-1.1*H, started_at:0, updated_at:NOW-1.1*H,
+    description:"Followup sweep shards queued behind the parity gate; starts once approvals clear.",
+    steps:[
+      {seq:1, desc:"Shard sweep targets", state:"pending", agent_id:"", token_usage:0},
+      {seq:2, desc:"Run shard A", state:"pending", agent_id:"", token_usage:0},
+      {seq:3, desc:"Run shard B", state:"pending", agent_id:"", token_usage:0},
+      {seq:4, desc:"Merge sweep results", state:"pending", agent_id:"", token_usage:0},
+    ]},
+  { id:"task-20261226-0048", name:"Prepare longmemeval corpus delta", state:"pending",
+    plan:"p3", project_dir:"~/git/longmemeval", goal_id:"goal-20261218-0002", assigned_agent:"",
+    total_jobs:3, completed_jobs:0, failed_jobs:0, token_usage:0, linked_sessions:0,
+    created_at:NOW-0.5*H, started_at:0, updated_at:NOW-0.5*H,
+    description:"Delta corpus for the next rerun window; pending agent assignment.",
+    steps:[
+      {seq:1, desc:"Diff corpus versions", state:"pending", agent_id:"", token_usage:0},
+      {seq:2, desc:"Stage delta files", state:"pending", agent_id:"", token_usage:0},
+      {seq:3, desc:"Validate manifest", state:"pending", agent_id:"", token_usage:0},
+    ]},
+  { id:"task-20261226-0031", name:"Land ws-filter replay golden set", state:"completed",
+    plan:"p1", project_dir:"~/git/meept", goal_id:"goal-20261220-0007", assigned_agent:"cord",
+    total_jobs:5, completed_jobs:5, failed_jobs:0, token_usage:271300, linked_sessions:2,
+    created_at:NOW-96*H, started_at:NOW-94*H, updated_at:NOW-20*H,
+    description:"Golden replay set committed and pinned; downstream parity work builds on it.",
+    steps:[
+      {seq:1, desc:"Capture replay corpus", state:"completed", agent_id:"cord", token_usage:70100},
+      {seq:2, desc:"Normalize fixtures", state:"completed", agent_id:"cord", token_usage:55300},
+      {seq:3, desc:"Pin goldens", state:"completed", agent_id:"vext", token_usage:48900},
+      {seq:4, desc:"CI guard", state:"completed", agent_id:"cord", token_usage:52000},
+      {seq:5, desc:"Docs note", state:"completed", agent_id:"cord", token_usage:45000},
+    ]},
+  { id:"task-20261226-0033", name:"Strategist retention-policy matrix", state:"completed",
+    plan:"p2", project_dir:"~/git/strategist-usa", goal_id:"goal-20261222-0011", assigned_agent:"vext",
+    total_jobs:3, completed_jobs:3, failed_jobs:0, token_usage:133800, linked_sessions:1,
+    created_at:NOW-120*H, started_at:NOW-118*H, updated_at:NOW-60*H,
+    description:"Retention policy matrix merged; feeds the datasource audit memo.",
+    steps:[
+      {seq:1, desc:"Collect policy sources", state:"completed", agent_id:"vext", token_usage:42100},
+      {seq:2, desc:"Build matrix", state:"completed", agent_id:"vext", token_usage:55200},
+      {seq:3, desc:"Owner review", state:"completed", agent_id:"vext", token_usage:36500},
+    ]},
+  { id:"task-20261226-0035", name:"Harness scorer baseline pin", state:"completed",
+    plan:"p3", project_dir:"~/git/longmemeval", goal_id:"goal-20261218-0002", assigned_agent:"null",
+    total_jobs:2, completed_jobs:2, failed_jobs:0, token_usage:88200, linked_sessions:1,
+    created_at:NOW-140*H, started_at:NOW-139*H, updated_at:NOW-90*H,
+    description:"Baseline scores pinned for diffing future reruns.",
+    steps:[
+      {seq:1, desc:"Run baseline suite", state:"completed", agent_id:"null", token_usage:61000},
+      {seq:2, desc:"Pin baseline.json", state:"completed", agent_id:"null", token_usage:27200},
+    ]},
+  { id:"task-20261226-0040", name:"Merge classification conflicts", state:"failed",
+    plan:"p2", project_dir:"~/git/strategist-usa", goal_id:"goal-20261222-0011", assigned_agent:"vext",
+    total_jobs:4, completed_jobs:1, failed_jobs:2, token_usage:167900, linked_sessions:2,
+    created_at:NOW-44*H, started_at:NOW-42*H, updated_at:NOW-6*H,
+    description:"Conflict-merge job died twice on dead-letter queue; needs manual triage of the transposed id join.",
+    steps:[
+      {seq:1, desc:"Detect conflicting labels", state:"completed", agent_id:"vext", token_usage:38900},
+      {seq:2, desc:"Auto-merge non-overlapping", state:"failed", agent_id:"vext", token_usage:51200},
+      {seq:3, desc:"Retry merge after backoff", state:"failed", agent_id:"vext", token_usage:52300},
+      {seq:4, desc:"Escalate to dead-letter review", state:"skipped", agent_id:"", token_usage:0},
+    ]},
+];
+
+/* Valid-ish transitions from the task state machine (feint purposes). */
+const TRANSITIONS = {
+  pending:            ["planning","cancelled"],
+  planning:           ["awaiting_approval","executing","cancelled"],
+  awaiting_approval:  ["executing","rejected","cancelled"],
+  executing:          ["awaiting_approval","testing","blocked","failed","cancelled"],
+  testing:            ["completed","failed","executing"],
+  blocked:            ["executing","cancelled"],
+  completed:          [],
+  failed:             ["pending","cancelled"],
+  rejected:           ["pending","cancelled"],
+  cancelled:          [],
+};
+// merged columns: planning/testing render inside the "executing" column
+const COLUMN_OF = { pending:"pending", planning:"executing", awaiting_approval:"awaiting_approval",
+  executing:"executing", testing:"executing", blocked:"blocked", completed:"completed",
+  failed:"failed", rejected:"failed", cancelled:"failed" };
+const COLUMNS = [
+  {key:"pending",           label:"pending",           dot:"st-pending"},
+  {key:"executing",         label:"executing",         dot:"st-executing"},
+  {key:"awaiting_approval", label:"awaiting_approval", dot:"st-awaiting_approval"},
+  {key:"blocked",           label:"blocked",           dot:"st-blocked"},
+  {key:"completed",         label:"completed",         dot:"st-completed"},
+  {key:"failed",            label:"failed",            dot:"st-failed"},
+];
+const STEPS_DONE = s => ["completed","approved","skipped"].includes(s.state);
+
+/* ------------------------------------------------------------------ state */
+const feintMoves = {};   // taskId -> last feint toast guard
+let filter = "all";
+const boardEl = document.getElementById("board");
+
+/* ------------------------------------------------------------------ toast */
+function toast(msg, kind){
+  const t = document.createElement("div");
+  t.className = "toast" + (kind ? " " + kind : "");
+  t.innerHTML = msg;
+  document.getElementById("toasts").appendChild(t);
+  setTimeout(() => t.classList.add("out"), 3400);
+  setTimeout(() => t.remove(), 3800);
+}
+
+/* ------------------------------------------------------------------ cards */
+function cardHTML(t){
+  const pct = t.total_jobs ? Math.round(100 * t.completed_jobs / t.total_jobs) : 0;
+  const barCls = t.state === "failed" ? "bad" : pct === 0 ? "zero" : pct === 100 ? "" : "part";
+  const doneSteps = t.steps.filter(STEPS_DONE).length;
+  const isLive = t.id === LIVE_ID;
+  let badge = "";
+  if (t.state === "awaiting_approval") badge = '<span class="badge gate">gate</span>';
+  if (t.state === "failed") badge = '<span class="badge failX">failed</span>';
+  const sub = COLUMN_OF[t.state] === "executing" && t.state !== "executing"
+    ? `<span class="badge sub">${t.state}</span>` : "";
+  return `
+    <div class="cid mono">${t.id}${isLive ? ' <span class="live">● live</span>' : ""}</div>
+    <div class="t">${t.name}</div>
+    <div class="plan">${PLANS[t.plan]} · ${doneSteps}/${t.steps.length} steps</div>
+    <div class="bar"><i class="${barCls}" style="width:${pct}%"></i></div>
+    <div class="metrics mono">
+      <span class="m">${t.completed_jobs}/${t.total_jobs} jobs</span>
+      <span class="m">${tok(t.token_usage)} tok</span>
+      <span class="m">age ${ago(t.created_at)}</span>
+      ${t.failed_jobs ? `<span class="m" style="color:var(--err)">${t.failed_jobs}✕</span>` : ""}
+    </div>
+    <div class="cardrow">
+      ${t.assigned_agent ? `<span class="agent">${t.assigned_agent}</span>` : `<span class="agent" style="color:var(--faint)">unassigned</span>`}
+      ${sub}${badge}
+    </div>`;
+}
+
+function render(){
+  boardEl.innerHTML = "";
+  for (const col of COLUMNS){
+    const tasks = TASKS.filter(t => COLUMN_OF[t.state] === col.key)
+      .filter(t => filter === "all" || t.state === filter || (filter === "executing" && ["planning","testing"].includes(t.state)));
+    const el = document.createElement("div");
+    el.className = "col" + (tasks.length === 0 && filter !== "all" && filter !== col.key ? " hidden" : "");
+    el.dataset.col = col.key;
+    el.innerHTML = `
+      <div class="col-head">
+        <span class="name ${col.dot}">${col.label}</span>
+        <span class="count mono ${col.dot}" data-count>${tasks.length}</span>
+        <span class="hint mono">drop ⇢ ${col.label}</span>
+      </div>
+      <div class="col-body" data-body></div>`;
+    const body = el.querySelector("[data-body]");
+    if (tasks.length === 0){
+      body.innerHTML = `<div class="col-empty">empty</div>`;
+    } else {
+      for (const t of tasks){
+        const c = document.createElement("div");
+        c.className = "card";
+        c.draggable = true;
+        c.dataset.task = t.id;
+        c.innerHTML = cardHTML(t);
+        if (t._justMoved){ c.classList.add("fly"); delete t._justMoved; }
+        c.addEventListener("click", () => openDrawer(t.id));
+        c.addEventListener("dragstart", e => {
+          e.dataTransfer.setData("text/plain", t.id);
+          e.dataTransfer.effectAllowed = "move";
+          c.classList.add("dragging");
+        });
+        c.addEventListener("dragend", () => c.classList.remove("dragging"));
+        body.appendChild(c);
+      }
+    }
+    // drop zone
+    el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("drop-hover"); });
+    el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("drop-hover"); });
+    el.addEventListener("drop", e => {
+      e.preventDefault();
+      el.classList.remove("drop-hover");
+      const id = e.dataTransfer.getData("text/plain");
+      handleDrop(id, col.key);
+    });
+    boardEl.appendChild(el);
+  }
+  renderChips();
+}
+
+function handleDrop(id, targetCol){
+  const t = TASKS.find(x => x.id === id);
+  if (!t) return;
+  const fromCol = COLUMN_OF[t.state];
+  if (fromCol === targetCol){ return; } // silent revert
+  // find a real state to feint to inside the target column
+  const candidates = (TRANSITIONS[t.state] || []).filter(s => COLUMN_OF[s] === targetCol);
+  if (candidates.length === 0){
+    toast(`<span class="mono">invalid transition: ${t.state} → ${targetCol}</span> — card reverted`, "err");
+    return;
+  }
+  const next = candidates[0];
+  t.state = next;
+  t.updated_at = NOW;
+  t._justMoved = true;
+  toast(`state transition: <span class="mono">${fromCol} → ${targetCol}</span> <span class="mono">(feint · ${t.id})</span>`);
+  render();
+}
+
+/* ------------------------------------------------------------------ chips */
+const chipRoot = document.getElementById("chips");
+function renderChips(){
+  const counts = {};
+  for (const t of TASKS) counts[t.state] = (counts[t.state] || 0) + 1;
+  const items = [["all", TASKS.length], ...COLUMNS.map(c => {
+    const n = TASKS.filter(t => t.state === c.key || (c.key === "executing" && ["planning","testing"].includes(t.state))).length;
+    return [c.key, n];
+  })];
+  chipRoot.innerHTML = "";
+  for (const [key, n] of items){
+    const el = document.createElement("span");
+    el.className = "chip" + (filter === key ? " on" : "");
+    el.innerHTML = `${key}<span class="n mono">${n}</span>`;
+    el.addEventListener("click", () => { filter = key; render(); });
+    chipRoot.appendChild(el);
+  }
+}
+
+/* ------------------------------------------------------------------ drawer */
+const drawer = document.getElementById("drawer");
+const scrim = document.getElementById("scrim");
+let openId = null;
+function openDrawer(id){
+  openId = id;
+  const t = TASKS.find(x => x.id === id);
+  document.getElementById("dwTitle").textContent = t.name;
+  document.getElementById("dwId").innerHTML =
+    `${t.id} · <span class="${"st-" + t.state}">${t.state}</span> · ${PLANS[t.plan]}`;
+  const rows = [
+    ["id", t.id], ["state", `<span class="${"st-" + t.state}">${t.state}</span>`],
+    ["project_dir", `<span class="dim">${t.project_dir}</span>`],
+    ["goal_id", `<span class="dim mono">${t.goal_id}</span>`],
+    ["assigned_agent", t.assigned_agent || `<span class="dim">—</span>`],
+    ["jobs", `<span class="mono">${t.completed_jobs}/${t.total_jobs}</span> completed · <span class="mono" style="color:${t.failed_jobs ? "var(--err)" : "inherit"}">${t.failed_jobs}</span> failed`],
+    ["token_usage", `<span class="mono">${tok(t.token_usage)}</span>`],
+    ["linked_sessions", `<span class="mono">${t.linked_sessions}</span>`],
+    ["created_at", `<span class="dim mono">${ago(t.created_at)} ago</span>`],
+    ["started_at", t.started_at ? `<span class="dim mono">${ago(t.started_at)} ago</span>` : `<span class="dim">not started</span>`],
+    ["updated_at", `<span class="dim mono">${ago(t.updated_at)} ago</span>`],
+  ];
+  const steps = t.steps.map(s => `
+    <div class="stepline">
+      <span class="seq mono">${String(s.seq).padStart(2,"0")}</span>
+      <span class="desc">${s.desc}
+        ${s.review_reason ? `<span class="why">↳ ${s.review_verdict}: ${s.review_reason}</span>` : ""}
+      </span>
+      <span class="stp ${s.state}">${s.state}</span>
+    </div>`).join("");
+  document.getElementById("dwBody").innerHTML = `
+    <div class="sect"><h3>task</h3><div class="kv">${rows.map(([k,v]) => `<span class="k">${k}</span><span class="v mono">${v}</span>`).join("")}</div></div>
+    <div class="sect"><h3>description</h3><div style="font-size:11px;color:var(--muted)">${t.description}</div></div>
+    <div class="sect"><h3>steps · ${t.steps.filter(STEPS_DONE).length}/${t.steps.length} done</h3>${steps}</div>`;
+  const actions = document.getElementById("dwActions");
+  if (t.state === "awaiting_approval"){
+    actions.innerHTML = `
+      <button class="btn approve" data-rpc="task.approve">task.approve</button>
+      <button class="btn reject" data-rpc="task.reject">task.reject</button>`;
+    actions.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      const rpc = b.dataset.rpc;
+      const to = rpc === "task.approve" ? "executing" : "rejected";
+      t.state = to; t.updated_at = NOW; t._justMoved = true;
+      toast(`<span class="mono">${rpc}</span> (feint) — awaiting_approval → <span class="mono">${to}</span>`,
+            rpc === "task.approve" ? "pos" : "err");
+      closeDrawer(); render();
+    }));
+    document.getElementById("dwNote").textContent =
+      "Gate: attention kind task_approval / gate_approval · orchestrator.task_approval_step_threshold = 5 · RPC buttons are feints.";
+  } else {
+    actions.innerHTML = "";
+    document.getElementById("dwNote").textContent = "RPC buttons are feints — no persistence in this mockup.";
+  }
+  drawer.classList.add("on"); scrim.classList.add("on"); drawer.setAttribute("aria-hidden","false");
+}
+function closeDrawer(){
+  openId = null;
+  drawer.classList.remove("on"); scrim.classList.remove("on"); drawer.setAttribute("aria-hidden","true");
+}
+document.getElementById("dwClose").addEventListener("click", closeDrawer);
+scrim.addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+/* ------------------------------------------------------------------ live feint */
+const LIVE_ID = "task-20261226-0047";
+let tick = 0;
+setInterval(() => {
+  tick++;
+  const t = TASKS.find(x => x.id === LIVE_ID);
+  if (!t) return;
+  if (tick === 2 && t.state === "pending"){
+    t.state = "executing"; t.started_at = NOW; t.assigned_agent = "cord";
+    t._justMoved = true;
+    toast(`live: <span class="mono">${t.id}</span> pending → <span class="mono">executing</span> (feint timer)`, "pos");
+  } else if (t.state === "executing" && tick > 2){
+    if (t.completed_jobs < t.total_jobs){
+      t.completed_jobs++;
+      t.token_usage += 18000 + Math.floor(Math.random() * 40000);
+      const step = t.steps.find(s => s.state === "pending");
+      if (step) step.state = "running";
+      if (t.completed_jobs === t.total_jobs){
+        t.steps.forEach(s => { if (s.state === "running") s.state = "completed"; });
+        t.state = "testing"; t._justMoved = true;
+        toast(`live: <span class="mono">${t.id}</span> executing → <span class="mono">testing</span> (feint timer)`, "pos");
+      }
+    }
+  } else if (t.state === "testing" && tick % 3 === 0){
+    const s = t.steps.find(x => x.state === "running");
+    if (s) s.state = "completed";
+  }
+  render();
+  if (openId === LIVE_ID) openDrawer(LIVE_ID); // refresh open drawer
+}, 3800);
+
+render();
+toast("drag a card between columns · click a card for detail · Esc closes", "");
+</script>
+</body>
+</html>

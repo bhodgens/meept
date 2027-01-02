@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Memory review · contextual (A/B)</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 var(--mono);height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;gap:12px;padding:10px 14px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.8px}h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}.pill.wait{border-color:#4a3f00}.pill.wait b{color:var(--run)}
+.btn{font:11px var(--mono);padding:3px 9px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer;white-space:nowrap}
+.btn.pri{border-color:var(--accent);color:var(--accent)}.btn.ok{border-color:#064a33;color:var(--pos)}.btn.no{border-color:#4a1010;color:var(--err)}
+.switch{display:flex;border:1px solid var(--border-h);border-radius:6px;overflow:hidden}
+.switch button{font:11px var(--mono);padding:4px 12px;background:none;border:0;color:var(--muted);cursor:pointer}
+.switch button.on{background:#1b1207;color:var(--accent)}
+main{flex:1;display:flex;min-height:0}
+.q{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:0;width:100%}
+body.va .mem{display:none}body.vb .q{display:none}
+.strip{display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.chip{font:11px var(--mono);padding:3px 10px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+.chip.on{border-color:var(--accent);color:var(--accent);background:#1b1207}
+.rows{overflow:auto}
+.row{display:grid;grid-template-columns:84px minmax(0,1fr) 52px 176px;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.row:hover{background:var(--panel2)}.row.sel{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+.kind{font-size:10px;padding:2px 6px;border:1px solid var(--border-h);border-radius:4px;color:var(--muted);text-align:center;background:#1a1a22;white-space:nowrap}
+.kind.mem{color:var(--accent);border-color:#4a2a00}.kind.ref{color:var(--pos);border-color:#064a33}.kind.appr{color:var(--run);border-color:#4a3f00}
+.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.s{color:var(--faint);font-size:11px}
+.when{color:var(--faint);font-size:11px;text-align:right}
+.acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
+.detail{border-left:1px solid var(--border);overflow:auto;background:var(--panel)}
+.dh{padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px}
+section{padding:12px 16px;border-bottom:1px solid #1a1a20}
+section h3{font-size:10px;letter-spacing:.8px;color:var(--faint);font-weight:normal;margin-bottom:8px}
+blockquote{border-left:2px solid var(--border-h);padding:6px 10px;color:var(--muted);font-size:12px;margin:6px 0}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;font-size:12px}.kv span:nth-child(odd){color:var(--faint)}
+.mem{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+.membody{overflow:auto;padding:14px}
+.banner{border:1px solid #4a2a00;background:#1b1207;border-radius:8px;padding:12px 14px;margin-bottom:14px;display:none}
+.banner.on{display:block}
+.banner .h{display:flex;align-items:center;gap:10px;color:var(--accent);font-size:12px}
+.banner .h b{color:var(--text);font-weight:normal}
+.claim{border-top:1px dashed #2a2a32;padding:10px 0;margin-top:10px}
+.claim .c{font-size:12px;margin-bottom:4px}.claim .m{color:var(--faint);font-size:11px}
+.mlist .e{padding:8px 0;border-bottom:1px dashed #1c1c22;color:var(--muted);font-size:12px}
+.tag{color:var(--faint);font-size:11px}
+.toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#04160f;border:1px solid #064a33;color:var(--pos);font-size:11px;padding:5px 12px;border-radius:6px;display:none}
+.note{flex:0 0 auto;align-self:center;margin-bottom:6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px}
+</style></head><body class="va">
+<div class="topbar">
+  <div><div class="eyebrow" id="eb">RAIL › OVERWATCH › ATTENTION</div><h1 id="title">needs you</h1></div>
+  <div class="sp"></div>
+  <span class="pill wait">approvals<b id="cAppr">1</b></span><span class="pill wait">memory claims<b id="cMem">3</b></span><span class="pill wait">reflection<b id="cRef">1</b></span>
+  <div class="switch" style="margin-left:8px"><button class="on" id="sa" onclick="setV('a')">A · attention queue</button><button id="sb" onclick="setV('b')">B · inline in memory</button></div>
+</div>
+<div class="strip" id="strip">
+  <button class="chip on" data-k="all" onclick="setFilter('all',this)">all</button>
+  <button class="chip" data-k="appr" onclick="setFilter('appr',this)">approvals</button>
+  <button class="chip" data-k="mem" onclick="setFilter('mem',this)">memory claims</button>
+  <button class="chip" data-k="ref" onclick="setFilter('ref',this)">reflection</button>
+  <div class="sp"></div><span class="s">one queue for everything waiting on you</span>
+</div>
+<main>
+  <div class="q">
+    <div class="rows" id="rows"></div>
+    <div class="detail" id="detail"></div>
+  </div>
+  <div class="mem">
+    <div class="membody">
+      <div class="banner on" id="banner">
+        <div class="h"><b><span id="bCount">3</span> memory claims await review</b><span style="color:var(--faint)">·</span>
+          <span style="color:var(--faint)">approve here, or open the full queue</span><span class="sp" style="flex:1"></span>
+          <button class="btn pri" onclick="toast('opens the attention queue (mock)')">review now</button></div>
+        <div id="claims"></div>
+      </div>
+      <div class="mlist" id="mlist"></div>
+    </div>
+    <div class="detail"><div class="dh" style="font-size:12px;color:var(--muted)">memory detail</div>
+      <section style="color:var(--faint);font-size:12px">selected memory renders here, as it does today</section></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<div class="note" id="note">variant A · chips filter the queue · click a row for its evidence · approve removes it and updates counts</div>
+<script>
+let ITEMS=[
+ {id:'c-1041',kind:'mem',kindLabel:'MEMORY',t:'deploys must run make test before push',s:'claim c-1041 · confidence 0.92 · from session 9f2c',when:'12m',conf:'0.92',src:'session 9f2c · turn 41',cat:'workflow',ev:'“run make test before you push — the gate is what caught the mutexio fixture”'},
+ {id:'a-1',kind:'appr',kindLabel:'APPROVAL',t:'plan tasks-visualization-fidelity → executing',s:'gate 03-gui · awaiting your approval',when:'26m',conf:'—',src:'plan p-12 · gate 03',cat:'gate',ev:'“plan parks at the gate until the owner approves execution”'},
+ {id:'c-1038',kind:'mem',kindLabel:'MEMORY',t:'owner prefers hyphens, never em-dashes',s:'claim c-1038 · confidence 0.88',when:'1h',conf:'0.88',src:'session 77b1 · turn 8',cat:'style',ev:'“use hyphens, not em-dashes”'},
+ {id:'p-77',kind:'ref',kindLabel:'REFLECT',t:'add a pitfall: max-jitter window is not one tick',s:'proposal p-77 · skill flutter-agent-testing',when:'2h',conf:'0.81',src:'turn s1',cat:'skill',ev:'“a max-jitter poll window is NOT one tick (the next due can be interval − maxJitter away)”'},
+ {id:'c-1032',kind:'mem',kindLabel:'MEMORY',t:'the daemon binds 127.0.0.1 only',s:'claim c-1032 · confidence 0.71',when:'3h',conf:'0.71',src:'session 5dd0 · turn 12',cat:'infra',ev:'“lsof shows TCP 127.0.0.1:8081 (LISTEN) — IPv4 only”'}];
+let variant='a', filter='all', sel='c-1041', decided={};
+function counts(){const c={appr:0,mem:0,ref:0}; ITEMS.forEach(i=>c[i.kind]++); return c;}
+function rows(){
+  const vis=ITEMS.filter(i=>filter==='all'||i.kind===filter);
+  if(!vis.find(i=>i.id===sel)&&vis[0]) sel=vis[0].id;
+  return vis.length?vis.map(i=>`<div class="row ${i.id===sel?'sel':''}" onclick="pick('${i.id}')">
+    <span class="kind ${i.kind}">${i.kindLabel}</span>
+    <span><span class="t">${i.t}</span><div class="s">${i.s}</div></span>
+    <span class="when">${i.when}</span>
+    <span class="acts">${i.kind==='appr'
+      ? `<button class="btn pri" onclick="event.stopPropagation();toast('opens the plan gate (mock)')">review</button>`
+      : i.kind==='ref'
+      ? `<button class="btn ok" onclick="event.stopPropagation();decide('${i.id}','applied')">apply</button><button class="btn no" onclick="event.stopPropagation();decide('${i.id}','skipped')">skip</button>`
+      : `<button class="btn ok" onclick="event.stopPropagation();decide('${i.id}','approved')">approve</button><button class="btn no" onclick="event.stopPropagation();decide('${i.id}','rejected')">reject</button>`}
+    </span></div>`).join('')
+    : `<div style="padding:24px 14px;color:var(--faint)">nothing waiting in this filter · <span style="color:var(--accent);cursor:pointer" onclick="setFilter('all')">show all</span></div>`;
+}
+function detail(){
+  const i=ITEMS.find(x=>x.id===sel); const d=document.getElementById('detail');
+  if(!i){d.innerHTML='<div class="dh" style="color:var(--faint)">nothing selected</div>';return}
+  d.innerHTML=`<div class="dh">${i.t}</div>
+    <section><h3>${i.kind==='mem'?'CLAIM':i.kind==='ref'?'PROPOSAL':'APPROVAL'}</h3><blockquote>${i.ev}</blockquote>
+      <div class="kv"><span>confidence</span><span>${i.conf}</span><span>source</span><span>${i.src}</span>
+      <span>category</span><span>${i.cat}</span><span>decided</span><span>${decided[i.id]||'—'}</span></div></section>
+    <section style="display:flex;gap:8px"><button class="btn ok" onclick="decide('${i.id}','approved')">approve</button>
+      <button class="btn no" onclick="decide('${i.id}','rejected')">reject</button>
+      <button class="btn" onclick="toast('edit wording (mock)')">edit wording</button></section>`;
+}
+function render(){
+  document.body.className=variant==='a'?'va':'vb';
+  document.getElementById('sa').classList.toggle('on',variant==='a');
+  document.getElementById('sb').classList.toggle('on',variant==='b');
+  document.getElementById('eb').textContent=variant==='a'?'RAIL › OVERWATCH › ATTENTION':'RAIL › TOOLS › MEMORY';
+  document.getElementById('title').textContent=variant==='a'?'needs you':'memory';
+  document.getElementById('strip').style.display=variant==='a'?'flex':'none';
+  const c=counts();
+  document.getElementById('cAppr').textContent=c.appr;
+  document.getElementById('cMem').textContent=c.mem;
+  document.getElementById('cRef').textContent=c.ref;
+  document.getElementById('rows').innerHTML=rows();
+  detail();
+  const claims=ITEMS.filter(i=>i.kind==='mem');
+  document.getElementById('bCount').textContent=claims.length;
+  document.getElementById('banner').classList.toggle('on',claims.length>0);
+  document.getElementById('claims').innerHTML=claims.map(i=>`<div class="claim"><div class="c">${i.t}</div>
+    <div class="m">confidence ${i.conf} · ${i.id}</div>
+    <div style="display:flex;gap:6px;margin-top:6px"><button class="btn ok" onclick="decide('${i.id}','approved')">approve</button>
+    <button class="btn no" onclick="decide('${i.id}','rejected')">reject</button></div></div>`).join('');
+  document.getElementById('mlist').innerHTML=`<div class="e"><b>meept-bench uses outcome gates</b> <span class="tag">approved · workflow</span></div>
+    <div class="e"><b>socrates has the 3090</b> <span class="tag">approved · infra</span></div>
+    <div class="e"><b>palette tokens live in theme/tokens.json5</b> <span class="tag">approved · gui</span></div>`;
+  document.getElementById('note').textContent = variant==='a'
+    ? 'variant A · chips filter the queue · click a row for its evidence · approve removes it and updates counts'
+    : 'variant B · the review banner sits inside memory · approving here updates the same counts';
+}
+function pick(id){sel=id;render();}
+function setFilter(k,el){filter=k; if(el){document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));el.classList.add('on');} else {document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c.dataset.k===k));} render();}
+function decide(id,what){decided[id]=what; ITEMS=ITEMS.filter(i=>i.id!==id); if(sel===id) sel=(ITEMS[0]||{}).id; toast(id+' '+what); render();}
+function setV(v){variant=v;render();}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>t.style.display='none',1800);}
+render(); if(location.hash==='#b') setV('b');
+if(location.search.includes('selftest')){
+  const out=[];const chk=(n,c)=>out.push((c?'PASS ':'FAIL ')+n);
+  setFilter('mem'); chk('chip filters to memory',document.querySelectorAll('#rows .row').length===3&&document.querySelectorAll('#rows .row')[0].innerHTML.includes('MEMORY'));
+  setFilter('all'); chk('all restores',document.querySelectorAll('#rows .row').length===5);
+  pick('p-77'); chk('row select updates detail',document.getElementById('detail').querySelector('.dh').textContent.includes('pitfall'));
+  const before=ITEMS.length; decide('c-1041','approved');
+  chk('approve removes row',ITEMS.length===before-1);
+  chk('counts update',document.getElementById('cMem').textContent==='2');
+  setV('b'); chk('variant B shows banner',getComputedStyle(document.querySelector('.mem')).display!=='none'&&document.getElementById('bCount').textContent==='2');
+  document.title='SELFTEST '+(out.every(x=>x.startsWith('PASS'))?'PASS':'FAIL')+' :: '+out.join(' | ');
+  document.body.dataset.selftest=out.join(' | ');
+}
+</script></body></html>

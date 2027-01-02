@@ -11,11 +11,17 @@ class _$PlanService extends PlanService {
   final JsonObject? manager;
   @override
   final JsonObject? store;
+  @override
+  final JsonObject? fallbackManager;
+  @override
+  final JsonObject? fallbackStore;
 
   factory _$PlanService([void Function(PlanServiceBuilder)? updates]) =>
       (PlanServiceBuilder()..update(updates))._build();
 
-  _$PlanService._({this.manager, this.store}) : super._();
+  _$PlanService._(
+      {this.manager, this.store, this.fallbackManager, this.fallbackStore})
+      : super._();
   @override
   PlanService rebuild(void Function(PlanServiceBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -28,7 +34,9 @@ class _$PlanService extends PlanService {
     if (identical(other, this)) return true;
     return other is PlanService &&
         manager == other.manager &&
-        store == other.store;
+        store == other.store &&
+        fallbackManager == other.fallbackManager &&
+        fallbackStore == other.fallbackStore;
   }
 
   @override
@@ -36,6 +44,8 @@ class _$PlanService extends PlanService {
     var _$hash = 0;
     _$hash = $jc(_$hash, manager.hashCode);
     _$hash = $jc(_$hash, store.hashCode);
+    _$hash = $jc(_$hash, fallbackManager.hashCode);
+    _$hash = $jc(_$hash, fallbackStore.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -44,7 +54,9 @@ class _$PlanService extends PlanService {
   String toString() {
     return (newBuiltValueToStringHelper(r'PlanService')
           ..add('manager', manager)
-          ..add('store', store))
+          ..add('store', store)
+          ..add('fallbackManager', fallbackManager)
+          ..add('fallbackStore', fallbackStore))
         .toString();
   }
 }
@@ -60,6 +72,16 @@ class PlanServiceBuilder implements Builder<PlanService, PlanServiceBuilder> {
   JsonObject? get store => _$this._store;
   set store(JsonObject? store) => _$this._store = store;
 
+  JsonObject? _fallbackManager;
+  JsonObject? get fallbackManager => _$this._fallbackManager;
+  set fallbackManager(JsonObject? fallbackManager) =>
+      _$this._fallbackManager = fallbackManager;
+
+  JsonObject? _fallbackStore;
+  JsonObject? get fallbackStore => _$this._fallbackStore;
+  set fallbackStore(JsonObject? fallbackStore) =>
+      _$this._fallbackStore = fallbackStore;
+
   PlanServiceBuilder() {
     PlanService._defaults(this);
   }
@@ -69,6 +91,8 @@ class PlanServiceBuilder implements Builder<PlanService, PlanServiceBuilder> {
     if ($v != null) {
       _manager = $v.manager;
       _store = $v.store;
+      _fallbackManager = $v.fallbackManager;
+      _fallbackStore = $v.fallbackStore;
       _$v = null;
     }
     return this;
@@ -92,6 +116,8 @@ class PlanServiceBuilder implements Builder<PlanService, PlanServiceBuilder> {
         _$PlanService._(
           manager: manager,
           store: store,
+          fallbackManager: fallbackManager,
+          fallbackStore: fallbackStore,
         );
     replace(_$result);
     return _$result;

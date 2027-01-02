@@ -1,0 +1,46 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-build:
+    runs-on: macos-latest
+    name: iOS unsigned build
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # Same pin as code-quality.yml e2e-gui: exact stable the tree is
+          # developed and verified on (Flutter 3.50.1 / Dart 3.14.0).
+          flutter-version: "3.50.1"
+          cache: true
+
+      # Issue #611: some macOS runner images ship Xcode with the iOS SDK
+      # present but the iOS platform runtime missing, which makes
+      # `flutter build ios` fail before compiling. Ensure the runtime exists.
+      - name: Ensure iOS platform runtime
+        run: |
+          xcrun simctl list runtimes | grep -q iOS || xcodebuild -downloadPlatform iOS
+
+      - name: Resolve Flutter packages
+        run: cd ui/flutter_ui && flutter pub get
+
+      - name: Run flutter analyze
+        run: cd ui/flutter_ui && flutter analyze
+
+      - name: Run flutter test
+        run: cd ui/flutter_ui && flutter test
+
+      - name: Build iOS (unsigned)
+        run: cd ui/flutter_ui && flutter build ios --no-codesign

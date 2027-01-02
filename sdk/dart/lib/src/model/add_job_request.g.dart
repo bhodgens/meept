@@ -103,21 +103,16 @@ class AddJobRequestBuilder
   set type(String? type) => _$this._type = type;
 
   JsonObject? _agentConfig;
-  JsonObject? get agentConfig =>
-      _$this._agentConfig;
-  set agentConfig(JsonObject? agentConfig) =>
-      _$this._agentConfig = agentConfig;
+  JsonObject? get agentConfig => _$this._agentConfig;
+  set agentConfig(JsonObject? agentConfig) => _$this._agentConfig = agentConfig;
 
   JsonObject? _shellConfig;
-  JsonObject? get shellConfig =>
-      _$this._shellConfig;
-  set shellConfig(JsonObject? shellConfig) =>
-      _$this._shellConfig = shellConfig;
+  JsonObject? get shellConfig => _$this._shellConfig;
+  set shellConfig(JsonObject? shellConfig) => _$this._shellConfig = shellConfig;
 
   bool? _enabled;
   bool? get enabled => _$this._enabled;
-  set enabled(bool? enabled) =>
-      _$this._enabled = enabled;
+  set enabled(bool? enabled) => _$this._enabled = enabled;
 
   AddJobRequestBuilder() {
     AddJobRequest._defaults(this);

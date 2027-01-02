@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io'
     show HttpClient, X509Certificate; // ignore: web_unsafe_import - native only
+
 import 'package:built_value/serializer.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -120,8 +121,15 @@ class SdkApiClient {
         createHttpClient: () {
           final client = HttpClient();
           client.badCertificateCallback =
-              (X509Certificate cert, String host, int port) =>
-                  DaemonCertPinner.validateCert(cert, host);
+              (X509Certificate cert, String host, int port) {
+                if (AppConstants.isLoopbackHost(host)) {
+                  // Loopback: on-disk daemon cert pin (desktop policy).
+                  return DaemonCertPinner.validateCert(cert, host);
+                }
+                // Remote: only a fingerprint the user confirmed during
+                // pairing is trusted; fails closed without one.
+                return DaemonCertPinner.verifyPaired(host, cert.der);
+              };
           return client;
         },
       );
@@ -188,9 +196,12 @@ class SdkApiClient {
   /// Initialize cert pinning by loading the daemon's certificate fingerprint.
   /// Must be called before constructing any SdkApiClient instances.
   ///
-  /// Delegates to [DaemonCertPinner] which loads the fingerprint exactly once.
+  /// Delegates to [DaemonCertPinner] which loads the fingerprint exactly once,
+  /// then warms the paired-fingerprint cache from the platform keychain so a
+  /// remote daemon paired in a previous session verifies synchronously.
   static Future<void> initCertPinning() async {
     await DaemonCertPinner.loadFingerprint();
+    await DaemonCertPinner.loadPairedFingerprints();
   }
 
   /// Returns the underlying Dio instance for advanced usage (e.g. interceptors).
@@ -755,7 +766,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/steer', body: _toJson(req));
@@ -771,7 +782,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/followup', body: _toJson(req));

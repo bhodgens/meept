@@ -79,8 +79,7 @@ class CreatePipelineRequestBuilder
 
   String? _id;
   String? get id => _$this._id;
-  set id(String? id) =>
-      _$this._id = id;
+  set id(String? id) => _$this._id = id;
 
   String? _name;
   String? get name => _$this._name;
@@ -88,19 +87,15 @@ class CreatePipelineRequestBuilder
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   ListBuilder<String>? _steps;
-  ListBuilder<String> get steps =>
-      _$this._steps ??= ListBuilder<String>();
-  set steps(ListBuilder<String>? steps) =>
-      _$this._steps = steps;
+  ListBuilder<String> get steps => _$this._steps ??= ListBuilder<String>();
+  set steps(ListBuilder<String>? steps) => _$this._steps = steps;
 
   String? _metadata;
   String? get metadata => _$this._metadata;
-  set metadata(String? metadata) =>
-      _$this._metadata = metadata;
+  set metadata(String? metadata) => _$this._metadata = metadata;
 
   CreatePipelineRequestBuilder() {
     CreatePipelineRequest._defaults(this);

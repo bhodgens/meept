@@ -27,8 +27,7 @@ class _$TemplatesListRequest extends TemplatesListRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is TemplatesListRequest &&
-        limit == other.limit;
+    return other is TemplatesListRequest && limit == other.limit;
   }
 
   @override
@@ -53,8 +52,7 @@ class TemplatesListRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   TemplatesListRequestBuilder() {
     TemplatesListRequest._defaults(this);
