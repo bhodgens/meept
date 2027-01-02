@@ -384,8 +384,8 @@ func pairingCodeFromConsole(t *testing.T, s *harness.Stack) string {
 func TestFlagOnPairedRemoteAllowed(t *testing.T) {
 	s := harness.Start(t,
 		harness.WithConfigOverlay(map[string]any{
-			"transport.http.require_auth":        true,
-			"transport.http.websocket":           true,
+			"transport.http.require_auth":         true,
+			"transport.http.websocket":            true,
 			"transport.http.allow_remote_pairing": true,
 			"transport.http.allow_remote_config":  true,
 		}),
@@ -489,7 +489,7 @@ func TestRemoteConfigFailsClosedWithoutAuth(t *testing.T) {
 	t.Run("auth_disabled", func(t *testing.T) {
 		s := harness.Start(t,
 			harness.WithConfigOverlay(map[string]any{
-				"transport.http.require_auth":       false,
+				"transport.http.require_auth":        false,
 				"transport.http.allow_remote_config": true,
 			}),
 			bindAllInterfaces(t),
@@ -524,8 +524,8 @@ func TestRemoteConfigFailsClosedWithoutAuth(t *testing.T) {
 	t.Run("unpaired_client", func(t *testing.T) {
 		s := harness.Start(t,
 			harness.WithConfigOverlay(map[string]any{
-				"transport.http.require_auth":       true,
-				"transport.http.websocket":          true,
+				"transport.http.require_auth":        true,
+				"transport.http.websocket":           true,
 				"transport.http.allow_remote_config": true,
 				// allow_remote_pairing absent: remote pairing stays off.
 			}),
