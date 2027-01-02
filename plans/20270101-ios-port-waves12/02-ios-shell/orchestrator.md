@@ -98,7 +98,7 @@ The orchestrator verifies each child in-session:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-ios-shell-gate | PENDING | 0 | |
+| 00T-ios-shell-gate | TESTS_VALIDATED | 1 | 4 gate test files committed; RED on missing lib/features/ios/*; key handles listed in gate notes |
 | 01-shell-scaffold | PENDING | 0 | |
 | 02-composer-landscape | PENDING | 0 | |
 | 03-sidebar-tray-gesture | PENDING | 0 | |
@@ -146,6 +146,15 @@ Test leaf: `00T-ios-shell-gate.md`.
 ## Open Questions
 
 None.
+
+## Gate Test Notes (dated 2027-01-01, addenda to dispatch briefs)
+
+Committed gate tests at ui/flutter_ui/test/features/ios/: ios_shell_test.dart, ios_composer_test.dart, ios_sidebar_tray_test.dart, ios_context_sheet_test.dart. They freeze these handles and behaviours (do not edit gate tests; implement to them):
+- Shell (01): 50pt rail always present, body starts at rail right; portrait with no active session -> SessionColumn fills body (390-50), no ChatView; portrait with active session -> ChatView fills body and SessionColumn is absent; landscape (844x390) -> SessionColumn 280 at rail right, ChatView from column.right to screen right. Constants kIosRailWidth 50, kIosSessionColumnWidth 280, kIosTrayWidth 280, kIosTouchTarget 44; IosSidebarMode { docked, strip, trayClosed, trayOpen }.
+- Composer (02): keys ios-composer-tray (32pt bar, 28pt landscape), ios-composer-peek-pill (38pt); existing composer keys reused (composer-steer/verbose/tts, composer-send, composer-mic); entry height == rail height (+/-2) both orientations; portrait rail 44 buttons / 30 visual / gap 4; landscape 34 / 26 / gap 0; send+mic 44 portrait, 38 landscape.
+- Sidebar tray (03): keys ios-sidebar-handle, ios-sidebar-tray (280pt overlay, left == rail), ios-sidebar-scrim, ios-sidebar-strip (26pt; chat.left == strip.right; no Text in landscape); swipe zone 28pt from body left (rail right), +34 open / -40 close; << uses session-column-collapse; session rows use session-row-<id>; row tap sets active + closes tray.
+- Context sheet (04): modal titled `context` with 5 ContextTab labels; bodies reuse drawer widgets with existing keys drawer-session-overview, drawer-branches-no-plan, drawer-trace-empty, drawer-changes-body; plans tab shows `no active plan` when empty.
+- Tests set debugDefaultTargetPlatformOverride = iOS; avoid pumpAndSettle on chat-mounted trees (blinking composer) - use bounded pumps.
 
 ## Notes
 
