@@ -809,6 +809,13 @@ void main() {
     }
 
     test('detail line renders numeric offsets byte-matched to the TUI', () {
+      // Device-zone-independent: when the daemon offset equals the host's
+      // own UTC offset the UI deliberately appends no zone hint (daemon and
+      // client clocks coincide - see 'UTC offset renders no zone hint'
+      // above); every other offset must render the numeric/UTC label
+      // byte-matched to the TUI's formatZoneLabel. A UTC CI runner makes
+      // offset 0 the same-zone case, so compute the suffix per host.
+      final deviceOffset = DateTime.now().timeZoneOffset.inMinutes;
       final cases = <int, String>{
         0: 'UTC',
         120: '+02',
@@ -824,10 +831,13 @@ void main() {
           waitUntilOffsetMinutes: offsetMinutes,
         );
         final wall = hhmmAt(offsetMinutes);
+        final suffix = offsetMinutes == deviceOffset ? '' : ' $label';
         expect(
           lines[0],
-          equals('primary: claude-opus-4 (blocked until $wall $label)'),
-          reason: 'offset $offsetMinutes must render "$label" (TUI parity)',
+          equals('primary: claude-opus-4 (blocked until $wall$suffix)'),
+          reason:
+              'offset $offsetMinutes must render "$label" unless it equals '
+              'the device offset $deviceOffset (TUI parity)',
         );
       });
     });
