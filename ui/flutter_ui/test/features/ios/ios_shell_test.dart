@@ -96,6 +96,13 @@ Future<ProviderContainer> _pumpShell(
   List<Session> sessions = const [],
   Session? active,
 }) async {
+  // Platform override must be scoped to each testWidgets body: a file-level
+  // tearDown runs after binding.postTest's invariant check (flutter 3.50.1),
+  // so the override must be cleared via addTearDown inside the test zone.
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  addTearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+  });
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
@@ -149,14 +156,6 @@ Future<ProviderContainer> _pumpShell(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-  });
-
-  tearDown(() {
-    debugDefaultTargetPlatformOverride = null;
-  });
 
   group('C7 geometry constants', () {
     test('rail 50, session column 280, tray 280, touch target 44', () {

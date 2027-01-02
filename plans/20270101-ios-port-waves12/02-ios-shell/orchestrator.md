@@ -99,7 +99,7 @@ The orchestrator verifies each child in-session:
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-ios-shell-gate | TESTS_VALIDATED | 1 | 4 gate test files committed; RED on missing lib/features/ios/*; key handles listed in gate notes |
-| 01-shell-scaffold | PENDING | 0 | |
+| 01-shell-scaffold | REVIEWED | 1 | ios_shell_test 6/6 pass after gate fixture fix; analyze clean |
 | 02-composer-landscape | PENDING | 0 | |
 | 03-sidebar-tray-gesture | PENDING | 0 | |
 | 04-context-sheet | PENDING | 0 | |
@@ -155,6 +155,7 @@ Committed gate tests at ui/flutter_ui/test/features/ios/: ios_shell_test.dart, i
 - Sidebar tray (03): keys ios-sidebar-handle, ios-sidebar-tray (280pt overlay, left == rail), ios-sidebar-scrim, ios-sidebar-strip (26pt; chat.left == strip.right; no Text in landscape); swipe zone 28pt from body left (rail right), +34 open / -40 close; << uses session-column-collapse; session rows use session-row-<id>; row tap sets active + closes tray.
 - Context sheet (04): modal titled `context` with 5 ContextTab labels; bodies reuse drawer widgets with existing keys drawer-session-overview, drawer-branches-no-plan, drawer-trace-empty, drawer-changes-body; plans tab shows `no active plan` when empty.
 - Tests set debugDefaultTargetPlatformOverride = iOS; avoid pumpAndSettle on chat-mounted trees (blinking composer) - use bounded pumps.
+- GATE FIXTURE ADDENDUM (2027-01-01): the three gate files originally set the platform override in file-level setUp/tearDown; flutter 3.50.1 runs binding.postTest before file tearDown, failing every testWidgets with "debug variable changed by the test". Orchestrator moved the override into the pumping helpers with addTearDown (assertions unchanged). Implementers inherit the fixed files.
 
 ## Notes
 

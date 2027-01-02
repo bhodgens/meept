@@ -119,6 +119,13 @@ Future<ProviderContainer> _pumpShell(
   Session? active,
   IosSidebarMode? mode,
 }) async {
+  // Platform override must be scoped to each testWidgets body: a file-level
+  // tearDown runs after binding.postTest's invariant check (flutter 3.50.1),
+  // so the override must be cleared via addTearDown inside the test zone.
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  addTearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+  });
   tester.view.physicalSize = _landscape;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
@@ -175,14 +182,6 @@ Future<ProviderContainer> _pumpShell(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-  });
-
-  tearDown(() {
-    debugDefaultTargetPlatformOverride = null;
-  });
 
   group('trayClosed: handle + trayOpen overlay', () {
     testWidgets('trayClosed shows the edge handle; tapping it opens a 280pt '

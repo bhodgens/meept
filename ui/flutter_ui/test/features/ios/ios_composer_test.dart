@@ -117,6 +117,13 @@ Future<ProviderContainer> _pumpComposer(
   WidgetTester tester, {
   required Size size,
 }) async {
+  // Platform override must be scoped to each testWidgets body: a file-level
+  // tearDown runs after binding.postTest's invariant check (flutter 3.50.1),
+  // so the override must be cleared via addTearDown inside the test zone.
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  addTearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+  });
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
@@ -206,14 +213,6 @@ double _expectRailGeometry(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-  });
-
-  tearDown(() {
-    debugDefaultTargetPlatformOverride = null;
-  });
 
   group('C6 composer state', () {
     test('iosComposerProvider defaults to docked; modes are docked, tray, '
