@@ -3692,6 +3692,13 @@ HTTPTransportConfig configures the HTTP REST transport.
 	    // rewrites those headers; default false keys on RemoteAddr so a remote
 	    // client cannot rotate limiter buckets by spoofing XFF.
 	    TrustXForwardedFor bool `json:"trust_xff"        toml:"trust_xff"`
+	    // AllowRemotePairing opts non-loopback callers into the first-run
+	    // pairing routes (/api/v1/pair/status, /api/v1/pair/exchange). Default
+	    // false keeps the historical loopback-only gate; when true a phone on
+	    // the LAN may pair using the one-time code printed on the daemon console
+	    // and receives cert_sha256 to pin the server certificate. Only enable
+	    // when deliberately pairing an off-host client.
+	    AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"`
 	}
 
 <a name="HTTPTransportConfig.ListenAddr"></a>

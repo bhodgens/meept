@@ -26485,6 +26485,28 @@ lands the tree is clean and both gates stay green.
 
 *Initial version covers status bar, command palette, verbosity, agent tiles, session archive UI, cached detail providers, and layout modes (2026-06 Flutter GUI gap fixes + 2026-07 sidebar layout).*
 
+## iOS build (wave 1 of the iOS port, #592)
+
+- **Runner:** `ui/flutter_ui/ios/` (generated with `flutter create --platforms=ios --org com.meept .`).
+  Bundle id `com.meept.ui` (tests `.RunnerTests`), display name `meept`.
+  Info.plist carries `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`,
+  and the `meept` URL scheme; `ios/Runner/DeepLinkChannel.swift` bridges
+  `meept://` into the Dart `com.meept/deep_link` channel (`getInitialLink` /
+  `onDeepLink`), mirroring the macOS runner.
+- **Host precondition (issue #611):** Xcode 26.2 on the build host reported the iOS
+  platform component missing even with `iPhoneOS26.2.sdk` present. Run
+  `xcodebuild -downloadPlatform iOS` once per host (and on macOS CI runners)
+  before `flutter build ios --no-codesign`.
+- **SPM note (issue #612):** `flutter_secure_storage` and `flutter_tts` lack Swift
+  Package Manager support on Flutter 3.50.1, so the iOS build uses CocoaPods and
+  Flutter warns that SPM-less plugins become an error in a future release. CI pins
+  Flutter 3.50.1; revisit at the next Flutter major.
+- **Unsigned gate:** `cd ui/flutter_ui && flutter build ios --no-codesign`
+  (verified: `Xcode build done`, `Runner.app` built, ~2-3 min after the first pod install).
+- **Off-host pairing (daemon):** `transport.http.allow_remote_pairing` (default
+  false) opts non-loopback clients into `/api/v1/pair/*`; pairing responses carry
+  `cert_sha256` (lowercase hex SHA-256 of the server cert DER) for client pinning.
+
 ---
 
 ## Fuzzing
@@ -75751,6 +75773,13 @@ HTTPTransportConfig configures the HTTP REST transport.
 	    // rewrites those headers; default false keys on RemoteAddr so a remote
 	    // client cannot rotate limiter buckets by spoofing XFF.
 	    TrustXForwardedFor bool `json:"trust_xff"        toml:"trust_xff"`
+	    // AllowRemotePairing opts non-loopback callers into the first-run
+	    // pairing routes (/api/v1/pair/status, /api/v1/pair/exchange). Default
+	    // false keeps the historical loopback-only gate; when true a phone on
+	    // the LAN may pair using the one-time code printed on the daemon console
+	    // and receives cert_sha256 to pin the server certificate. Only enable
+	    // when deliberately pairing an off-host client.
+	    AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"`
 	}
 
 <a name="HTTPTransportConfig.ListenAddr"></a>
