@@ -253,7 +253,7 @@ func TestPairingCodeSingleUseAndNoKeyLeak(t *testing.T) {
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("%s code: status = %d body %s, want 403", name, w.Code, w.Body)
 		}
-		var got map[string]any
+		var got map[string]json.RawMessage
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 			t.Fatalf("%s refusal not JSON: %v (%s)", name, err, w.Body)
 		}

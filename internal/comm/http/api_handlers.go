@@ -3503,7 +3503,7 @@ func (s *Server) handleProjectRename(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		NewName string `json:"new_name"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.NewName == "" {
@@ -3549,7 +3549,7 @@ func (s *Server) handleProjectRebind(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path string `json:"path"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.Path == "" {
@@ -3728,7 +3728,7 @@ func (s *Server) handleProjectMkdir(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path string `json:"path"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.Path == "" {
@@ -4409,7 +4409,7 @@ func (s *Server) handleTaskLinkSession(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		SessionID string `json:"session_id"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.SessionID == "" {
@@ -4445,7 +4445,7 @@ func (s *Server) handleTaskUnlinkSession(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		SessionID string `json:"session_id"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.SessionID == "" {
@@ -4533,7 +4533,7 @@ func (s *Server) handleMCPServerSetEnabled(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Enabled bool `json:"enabled"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	params, err := json.Marshal(map[string]any{"name": name, "enabled": body.Enabled})
@@ -4702,25 +4702,71 @@ func (s *Server) epistemicRPC(w http.ResponseWriter, r *http.Request, method str
 	s.writeJSON(w, http.StatusOK, result)
 }
 
+// Typed HTTP request bodies for the epistemic proxy handlers. Field JSON
+// keys mirror the matching memory.* RPC param structs in
+// internal/rpc/epistemic.go.
+type retainClaimBody struct {
+	Text       string   `json:"text"`
+	Premises   []string `json:"premises,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	Confidence float64  `json:"confidence,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+}
+
+type retainDecisionBody struct {
+	Call            string     `json:"call"`
+	Alternatives    []string   `json:"alternatives,omitempty"`
+	ExpectedOutcome string     `json:"expected_outcome,omitempty"`
+	ReviewAt        *time.Time `json:"review_at,omitempty"`
+	Premises        []string   `json:"premises,omitempty"`
+}
+
+type retainPredictionBody struct {
+	Forecast        string    `json:"forecast"`
+	Horizon         time.Time `json:"horizon"`
+	RelatedDecision string    `json:"related_decision,omitempty"`
+}
+
+type recordReviewBody struct {
+	DecisionID    string `json:"decision_id"`
+	ActualOutcome string `json:"actual_outcome"`
+}
+
+type markResolvedBody struct {
+	PredictionID string `json:"prediction_id"`
+	Outcome      string `json:"outcome"`
+}
+
+type markSupersededBody struct {
+	OldID string `json:"old_id"`
+	NewID string `json:"new_id"`
+}
+
+type purgeAutoClaimsBody struct {
+	OlderThanDays int  `json:"older_than_days"`
+	Limit         int  `json:"limit"`
+	Confirmed     bool `json:"confirmed"`
+}
+
 func (s *Server) handleEpistemicRetainClaim(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body retainClaimBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	s.epistemicRPC(w, r, "memory.retainClaim", body)
 }
 
 func (s *Server) handleEpistemicRetainDecision(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body retainDecisionBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	s.epistemicRPC(w, r, "memory.retainDecision", body)
 }
 
 func (s *Server) handleEpistemicRetainPrediction(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body retainPredictionBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	s.epistemicRPC(w, r, "memory.retainPrediction", body)
@@ -4734,7 +4780,9 @@ func (s *Server) handleEpistemicPromoteClaim(w http.ResponseWriter, r *http.Requ
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	_ = s.readJSON(w, r, &body) // empty/absent body is valid: reason stays ""
+	if !s.readOptionalStrictJSON(w, r, &body, "http.api") { // empty/absent body is valid: reason stays ""
+		return
+	}
 	s.epistemicRPC(w, r, "memory.promoteClaim", map[string]string{"id": id, "reason": body.Reason})
 }
 
@@ -4744,33 +4792,35 @@ func (s *Server) handleEpistemicRejectClaim(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	_ = s.readJSON(w, r, &body)
+	if !s.readOptionalStrictJSON(w, r, &body, "http.api") {
+		return
+	}
 	s.epistemicRPC(w, r, "memory.rejectClaim", map[string]string{"id": id, "reason": body.Reason})
 }
 
 func (s *Server) handleEpistemicRecordReview(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body recordReviewBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
-	body["decision_id"] = id
+	body.DecisionID = id
 	s.epistemicRPC(w, r, "memory.recordReview", body)
 }
 
 func (s *Server) handleEpistemicMarkResolved(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body markResolvedBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
-	body["prediction_id"] = id
+	body.PredictionID = id
 	s.epistemicRPC(w, r, "memory.markResolved", body)
 }
 
 func (s *Server) handleEpistemicMarkSuperseded(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body markSupersededBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	s.epistemicRPC(w, r, "memory.markSuperseded", body)
@@ -4790,8 +4840,8 @@ func (s *Server) handleEpistemicListAutoClaims(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleEpistemicPurgeAutoClaims(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	if !s.readJSON(w, r, &body) {
+	var body purgeAutoClaimsBody
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	s.epistemicRPC(w, r, "memory.purgeAutoClaims", body)
@@ -4818,7 +4868,7 @@ func (s *Server) handleNotificationsSetDND(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Enabled bool `json:"enabled"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if s.rpcCall == nil {
@@ -4871,7 +4921,7 @@ func (s *Server) handleReasoningGetBudgets(w http.ResponseWriter, r *http.Reques
 // handleReasoningSetBudgets handles POST /api/v1/reasoning/budgets.
 func (s *Server) handleReasoningSetBudgets(w http.ResponseWriter, r *http.Request) {
 	var body map[string]int
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if s.rpcCall == nil {
@@ -5311,7 +5361,7 @@ func (s *Server) handleReflectionRemember(w http.ResponseWriter, r *http.Request
 		Change        string `json:"change"`
 		Justification string `json:"justification"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if body.Target == "" || body.Change == "" {
@@ -5395,7 +5445,7 @@ func (s *Server) handlePromptsPut(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Content string `json:"content"`
 	}
-	if !s.readJSON(w, r, &body) {
+	if !s.readStrictJSON(w, r, &body, "http.api") {
 		return
 	}
 	if err := s.services.Prompt.Put(name, body.Content); err != nil {
@@ -5444,7 +5494,9 @@ func (s *Server) handlePromptsValidate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	_ = s.readJSON(w, r, &body) // body is optional; empty body = validate all
+	if !s.readOptionalStrictJSON(w, r, &body, "http.api") { // body is optional; empty body = validate all
+		return
+	}
 
 	if body.Name != "" {
 		if err := s.services.Prompt.ValidateOne(body.Name); err != nil {

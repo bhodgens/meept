@@ -65,7 +65,7 @@ func gateParkedStore(t *testing.T) *task.Store {
 
 // gateQueueStatus calls chat.queue_status through the registered handler
 // (the same dispatch the TUI/GUI queue views use) and decodes the result.
-func gateQueueStatus(t *testing.T, h *QueueHandler, convID string) map[string]any {
+func gateQueueStatus(t *testing.T, h *QueueHandler, convID string) queueStatusResult {
 	t.Helper()
 	params, err := json.Marshal(map[string]any{"conversation_id": convID})
 	if err != nil {
@@ -75,9 +75,9 @@ func gateQueueStatus(t *testing.T, h *QueueHandler, convID string) map[string]an
 	if err != nil {
 		t.Fatalf("handleStatus: %v", err)
 	}
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueStatusResult)
 	if !ok {
-		t.Fatalf("handleStatus result is %T, want map", result)
+		t.Fatalf("handleStatus result is %T, want queueStatusResult", result)
 	}
 	return resp
 }
@@ -93,58 +93,39 @@ func TestQueueStatusParked(t *testing.T) {
 
 	resp := gateQueueStatus(t, h, "sess-parked")
 
-	raw, present := resp["task_states"]
-	if !present {
-		t.Fatalf("queue_status has no task_states key - parked/planning work is invisible (B5; zeros-only payload): %v", resp)
-	}
-	rows, ok := raw.([]map[string]any)
-	if !ok {
-		// Accept the JSON-decoded shape too (handler may build []any).
-		list, listOK := raw.([]any)
-		if !listOK {
-			t.Fatalf("task_states is %T, want a row list", raw)
-		}
-		rows = make([]map[string]any, 0, len(list))
-		for _, r := range list {
-			rm, rmOK := r.(map[string]any)
-			if !rmOK {
-				t.Fatalf("task_states row is %T, want object", r)
-			}
-			rows = append(rows, rm)
-		}
+	rows := resp.TaskStates
+	if rows == nil {
+		t.Fatalf("queue_status has no task_states - parked/planning work is invisible (B5; zeros-only payload): %+v", resp)
 	}
 
-	byID := map[string]map[string]any{}
+	byID := map[string]queueTaskState{}
 	for _, row := range rows {
-		id, _ := row["task_id"].(string)
-		if id == "" {
-			t.Errorf("task_states row missing task_id: %v", row)
+		if row.TaskID == "" {
+			t.Errorf("task_states row missing task_id: %+v", row)
 			continue
 		}
-		for _, key := range []string{"state", "name"} {
-			if v, _ := row[key].(string); v == "" {
-				t.Errorf("task_states row %s missing %s (contract: {task_id,state,name}): %v", id, key, row)
-			}
+		if row.State == "" || row.Name == "" {
+			t.Errorf("task_states row %s missing state/name (contract: {task_id,state,name}): %+v", row.TaskID, row)
 		}
-		byID[id] = row
+		byID[row.TaskID] = row
 	}
 
 	plan, ok := byID["task-plan-1"]
 	if !ok {
-		t.Errorf("planning task task-plan-1 not listed in task_states (parked/planning invisible; B5): %v", rows)
-	} else if plan["state"] != "planning" {
-		t.Errorf("task-plan-1 state = %v, want planning", plan["state"])
+		t.Errorf("planning task task-plan-1 not listed in task_states (parked/planning invisible; B5): %+v", rows)
+	} else if plan.State != "planning" {
+		t.Errorf("task-plan-1 state = %v, want planning", plan.State)
 	}
 	approval, ok := byID["task-approval-1"]
 	if !ok {
-		t.Errorf("awaiting_approval task task-approval-1 not listed in task_states: %v", rows)
-	} else if approval["state"] != "awaiting_approval" {
-		t.Errorf("task-approval-1 state = %v, want awaiting_approval", approval["state"])
+		t.Errorf("awaiting_approval task task-approval-1 not listed in task_states: %+v", rows)
+	} else if approval.State != "awaiting_approval" {
+		t.Errorf("task-approval-1 state = %v, want awaiting_approval", approval.State)
 	}
 
 	// Session scoping: the other session's task must never leak.
 	if _, leaked := byID["task-other-session"]; leaked {
-		t.Errorf("task_states leaked a task from another session (must be session-scoped): %v", rows)
+		t.Errorf("task_states leaked a task from another session (must be session-scoped): %+v", rows)
 	}
 }
 
@@ -165,10 +146,10 @@ func TestQueueStatusParkedWithActiveQueue(t *testing.T) {
 	h := NewQueueHandler(reg)
 	resp := gateQueueStatus(t, h, "sess-parked")
 
-	if depth, _ := resp["steering_depth"].(int); depth != 1 {
-		t.Errorf("steering_depth = %v, want 1 (existing depth contract must survive)", resp["steering_depth"])
+	if resp.SteeringDepth != 1 {
+		t.Errorf("steering_depth = %v, want 1 (existing depth contract must survive)", resp.SteeringDepth)
 	}
-	if _, present := resp["task_states"]; !present {
-		t.Errorf("queue_status with an active queue still omits task_states (parked work invisible beside the loop; B5): %v", resp)
+	if resp.TaskStates == nil {
+		t.Errorf("queue_status with an active queue still omits task_states (parked work invisible beside the loop; B5): %+v", resp)
 	}
 }

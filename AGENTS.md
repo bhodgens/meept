@@ -37,7 +37,7 @@ Full command list: `docs/agents/commands.md`, `.githooks/README.md`. Hard rules:
 - Test: `make test`; any full sweep MUST use `-p 2` on macOS (port exhaustion
   otherwise).
 - Run: `./bin/meept-daemon -f`, `./bin/meept chat`, `./bin/meept agents ...`.
-- Hooks: `make hooks` installs 23 pre-commit checks (labels `[n/23]`; check 16
+- Hooks: `make hooks` installs 25 pre-commit checks (labels `[n/25]`; check 16
   runs serially, the rest in the parallel batch) + pre-push e2e/bench gates.
 
 ## Architecture
@@ -61,6 +61,8 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Audit chain | `internal/auditlog` | — |
 | Session | `internal/session` | `internal/session/AGENTS.md` |
 | Session archive | `internal/session/archive` | `docs/workflows/archive.md` |
+| Strict decode | `internal/strictjson` | — (mode-aware JSON decode for typed seams, C1 of the CI typed-proof program) |
+| Wire types | `internal/wiretypes` | `docs/workflows/wiretypes.md` (generated from docs/reference/http-api/openapi.yaml by `tools/gen-wiretypes`) |
 | Effects | `internal/effects` | — |
 | GitHub | `internal/githubsvc`, github_* tools in `internal/tools/builtin` | `docs/workflows/github.md` |
 | Intake | `internal/intake`, `internal/rpc/intake_status.go` | `docs/workflows/intake.md` |

@@ -61,14 +61,11 @@ func rationaleBudgetItem(t *testing.T) []map[string]any {
 	if err != nil {
 		t.Fatalf("attention.list: %v", err)
 	}
-	obj, ok := res.(map[string]any)
+	obj, ok := res.(attentionListResult)
 	if !ok {
-		t.Fatalf("attention.list result shape = %T, want map", res)
+		t.Fatalf("attention.list result shape = %T, want attentionListResult", res)
 	}
-	items, ok := obj["items"].([]AttentionItem)
-	if !ok {
-		t.Fatalf("result.items shape = %T, want []AttentionItem", obj["items"])
-	}
+	items := obj.Items
 	if len(items) != 1 {
 		t.Fatalf("items len = %d, want 1 budget item", len(items))
 	}

@@ -39,6 +39,7 @@ import (
 	"github.com/bhodgens/meept/internal/sanitize"
 	"github.com/bhodgens/meept/internal/services"
 	sessionpkg "github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/strictjson"
 	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/internal/tools/builtin"
 	"github.com/bhodgens/meept/pkg/constants"
@@ -921,6 +922,30 @@ func WithWebSocket(msgBus *bus.MessageBus, wsPath string) ServerOption {
 	}
 }
 
+// wsRelayFrame is the WebSocket relay envelope: {type, data}.
+type wsRelayFrame struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
+}
+
+// wsProgressFrame is the synthesized agent_progress WebSocket frame.
+type wsProgressFrame struct {
+	Type        string `json:"type"`
+	SessionID   string `json:"session_id"`
+	AgentID     string `json:"agent_id"`
+	Message     string `json:"message"`
+	Tier        int    `json:"tier"`
+	SourceEvent string `json:"source_event"`
+	Timestamp   string `json:"timestamp"`
+}
+
+// wsSubscribeFrame is the enveloped subscribe/unsubscribe payload
+// ({"channel":..., "session_id":...}) parsed under the http.server seam.
+type wsSubscribeFrame struct {
+	Channel   string `json:"channel"`
+	SessionID string `json:"session_id"`
+}
+
 // handleWSEvent transforms a bus message into a frontend-friendly WebSocket event
 // and broadcasts it to all subscribed clients.
 func (s *Server) handleWSEvent(msg *models.BusMessage) {
@@ -950,9 +975,9 @@ func (s *Server) handleWSEvent(msg *models.BusMessage) {
 	}
 
 	h := s.wsHub
-	payload, err := json.Marshal(map[string]any{
-		"type": eventType,
-		"data": frontendData,
+	payload, err := json.Marshal(wsRelayFrame{
+		Type: eventType,
+		Data: frontendData,
 	})
 	if err != nil {
 		return
@@ -1011,14 +1036,14 @@ func (s *Server) handleWSProgress(msg *models.BusMessage) {
 		event.Timestamp = time.Now()
 	}
 
-	payload, err := json.Marshal(map[string]any{
-		"type":         "agent_progress",
-		"session_id":   event.SessionID,
-		"agent_id":     event.AgentID,
-		"message":      event.Message,
-		"tier":         tier,
-		"source_event": string(event.SourceEvent),
-		"timestamp":    event.Timestamp.Format(time.RFC3339),
+	payload, err := json.Marshal(wsProgressFrame{
+		Type:        "agent_progress",
+		SessionID:   event.SessionID,
+		AgentID:     event.AgentID,
+		Message:     event.Message,
+		Tier:        tier,
+		SourceEvent: string(event.SourceEvent),
+		Timestamp:   event.Timestamp.Format(time.RFC3339),
 	})
 	if err != nil {
 		s.logger.Warn("ws progress marshal error", "error", err)
@@ -2670,6 +2695,12 @@ func (s *Server) handleSaveModelsConfig(w http.ResponseWriter, r *http.Request) 
 	s.writeJSON(w, http.StatusOK, map[string]string{KeyStatus: KeySaved})
 }
 
+// agentsListResponse is the GET /api/v1/config/agents body.
+type agentsListResponse struct {
+	Agents []AgentInfo `json:"agents"`
+	Count  int         `json:"count"`
+}
+
 // handleListAgents handles GET /api/v1/config/agents.
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	if s.configService == nil {
@@ -2683,9 +2714,9 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeJSON(w, http.StatusOK, map[string]any{
-		"agents": agents,
-		KeyCount: len(agents),
+	s.writeJSON(w, http.StatusOK, agentsListResponse{
+		Agents: agents,
+		Count:  len(agents),
 	})
 }
 
@@ -2758,6 +2789,44 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]string{KeyStatus: "deleted"})
 }
 
+// daemonStatusResponse is the GET /api/v1/daemon/status body.
+type daemonStatusResponse struct {
+	Running  bool                           `json:"running"`
+	PID      int                            `json:"pid"`
+	Uptime   string                         `json:"uptime"`
+	State    string                         `json:"state"`
+	Runtimes map[string]daemonRuntimeStatus `json:"runtimes,omitempty"`
+	Budget   *daemonBudgetStatus            `json:"budget,omitempty"`
+}
+
+// daemonRuntimeStatus is one provider entry in daemonStatusResponse.Runtimes.
+type daemonRuntimeStatus struct {
+	Running bool   `json:"running"`
+	Healthy bool   `json:"healthy"`
+	PID     int    `json:"pid"`
+	Runtime string `json:"runtime"`
+}
+
+// daemonBudgetStatus is the budget block in daemonStatusResponse.
+type daemonBudgetStatus struct {
+	HourlyUsed       int     `json:"hourly_used"`
+	HourlyRemaining  int     `json:"hourly_remaining"`
+	DailyUsed        int     `json:"daily_used"`
+	DailyRemaining   int     `json:"daily_remaining"`
+	RPMCurrent       int     `json:"rpm_current"`
+	RPMLimit         int     `json:"rpm_limit"`
+	DailyCostUsed    float64 `json:"daily_cost_used"`
+	DailyCostLimit   float64 `json:"daily_cost_limit"`
+	HourlyCostUsed   float64 `json:"hourly_cost_used"`
+	HourlyCostLimit  float64 `json:"hourly_cost_limit"`
+	PerTaskCost      float64 `json:"per_task_cost"`
+	PerSessionCost   float64 `json:"per_session_cost"`
+	PerTaskBudget    int     `json:"per_task_budget"`
+	PerSessionBudget int     `json:"per_session_budget"`
+	WithinBudget     bool    `json:"within_budget"`
+	WithinCostBudget bool    `json:"within_cost_budget"`
+}
+
 // handleDaemonStatus handles GET /api/v1/daemon/status.
 func (s *Server) handleDaemonStatus(w http.ResponseWriter, r *http.Request) {
 	if s.daemonCtrl == nil {
@@ -2781,31 +2850,31 @@ func (s *Server) handleDaemonStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	status := map[string]any{
-		"running": running,
-		"pid":     0,
-		"uptime":  "",
-		"state":   state,
+	status := daemonStatusResponse{
+		Running: running,
+		PID:     0,
+		Uptime:  "",
+		State:   state,
 	}
 
 	if s.daemonCtrl.IsRunning() {
-		status["pid"] = s.daemonCtrl.PID()
-		status["uptime"] = s.daemonCtrl.Uptime().String()
+		status.PID = s.daemonCtrl.PID()
+		status.Uptime = s.daemonCtrl.Uptime().String()
 	}
 
 	// Add runtime health info if available
 	if s.services != nil && s.services.Runtime != nil {
 		if resp, err := s.services.Runtime.Status(r.Context()); err == nil && len(resp.Runtimes) > 0 {
-			runtimes := make(map[string]any)
+			runtimes := make(map[string]daemonRuntimeStatus, len(resp.Runtimes))
 			for _, rt := range resp.Runtimes {
-				runtimes[rt.ProviderID] = map[string]any{
-					"running": rt.Running,
-					"healthy": rt.Healthy,
-					"pid":     rt.PID,
-					"runtime": rt.Runtime,
+				runtimes[rt.ProviderID] = daemonRuntimeStatus{
+					Running: rt.Running,
+					Healthy: rt.Healthy,
+					PID:     rt.PID,
+					Runtime: rt.Runtime,
 				}
 			}
-			status["runtimes"] = runtimes
+			status.Runtimes = runtimes
 		}
 	}
 
@@ -2833,23 +2902,23 @@ func (s *Server) handleDaemonStatus(w http.ResponseWriter, r *http.Request) {
 			}
 			snap = llm.LegacyTupleBudgetSnapshot(hu, hr, du, dr, rc, rl, dcu, dcl, hcu, hcl, ptc, psc, ptb, psb, hl, dl)
 		}
-		status["budget"] = map[string]any{
-			"hourly_used":        snap.HourlyUsed,
-			"hourly_remaining":   snap.HourlyRemaining,
-			"daily_used":         snap.DailyUsed,
-			"daily_remaining":    snap.DailyRemaining,
-			"rpm_current":        snap.RPMCurrent,
-			"rpm_limit":          snap.RPMLimit,
-			"daily_cost_used":    snap.DailyCostUsed,
-			"daily_cost_limit":   snap.DailyCostLimit,
-			"hourly_cost_used":   snap.HourlyCostUsed,
-			"hourly_cost_limit":  snap.HourlyCostLimit,
-			"per_task_cost":      snap.PerTaskCost,
-			"per_session_cost":   snap.PerSessionCost,
-			"per_task_budget":    snap.PerTaskBudget,
-			"per_session_budget": snap.PerSessionBudget,
-			"within_budget":      snap.WithinBudget,
-			"within_cost_budget": snap.WithinCostBudget,
+		status.Budget = &daemonBudgetStatus{
+			HourlyUsed:       snap.HourlyUsed,
+			HourlyRemaining:  snap.HourlyRemaining,
+			DailyUsed:        snap.DailyUsed,
+			DailyRemaining:   snap.DailyRemaining,
+			RPMCurrent:       snap.RPMCurrent,
+			RPMLimit:         snap.RPMLimit,
+			DailyCostUsed:    snap.DailyCostUsed,
+			DailyCostLimit:   snap.DailyCostLimit,
+			HourlyCostUsed:   snap.HourlyCostUsed,
+			HourlyCostLimit:  snap.HourlyCostLimit,
+			PerTaskCost:      snap.PerTaskCost,
+			PerSessionCost:   snap.PerSessionCost,
+			PerTaskBudget:    snap.PerTaskBudget,
+			PerSessionBudget: snap.PerSessionBudget,
+			WithinBudget:     snap.WithinBudget,
+			WithinCostBudget: snap.WithinCostBudget,
 		}
 	}
 
@@ -2933,6 +3002,12 @@ func (s *Server) writeLiveMetrics(w http.ResponseWriter, resp liveMetricsRespons
 	s.writeJSON(w, http.StatusOK, body)
 }
 
+// historicalMetricsResponse is the GET /api/v1/metrics/historical body.
+type historicalMetricsResponse struct {
+	Points []metrics.MetricPoint `json:"points"`
+	Count  int                   `json:"count"`
+}
+
 // handleHistoricalMetrics handles GET /api/v1/metrics/historical.
 func (s *Server) handleHistoricalMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.metricsService == nil {
@@ -2971,9 +3046,9 @@ func (s *Server) handleHistoricalMetrics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.writeJSON(w, http.StatusOK, map[string]any{
-		"points": points,
-		KeyCount: len(points),
+	s.writeJSON(w, http.StatusOK, historicalMetricsResponse{
+		Points: points,
+		Count:  len(points),
 	})
 }
 
@@ -3359,14 +3434,10 @@ func (s *Server) handleWSSubscribe(wc *wsConn, msg *WSMessage) {
 	var channel string
 	var sessionID string
 	if msg.Data != nil {
-		var parsed map[string]any
-		if err := json.Unmarshal(msg.Data, &parsed); err == nil {
-			if ch, ok := parsed["channel"].(string); ok {
-				channel = ch
-			}
-			if sid, ok := parsed["session_id"].(string); ok {
-				sessionID = sid
-			}
+		var parsed wsSubscribeFrame
+		if _, err := strictjson.Decode(msg.Data, &parsed, strictjson.Policy("http.server")); err == nil {
+			channel = parsed.Channel
+			sessionID = parsed.SessionID
 		}
 	}
 	if channel == "" {
@@ -3454,14 +3525,10 @@ func (s *Server) handleWSUnsubscribe(wc *wsConn, msg *WSMessage) {
 	var channel string
 	var sessionID string
 	if msg.Data != nil {
-		var parsed map[string]any
-		if err := json.Unmarshal(msg.Data, &parsed); err == nil {
-			if ch, ok := parsed["channel"].(string); ok {
-				channel = ch
-			}
-			if sid, ok := parsed["session_id"].(string); ok {
-				sessionID = sid
-			}
+		var parsed wsSubscribeFrame
+		if _, err := strictjson.Decode(msg.Data, &parsed, strictjson.Policy("http.server")); err == nil {
+			channel = parsed.Channel
+			sessionID = parsed.SessionID
 		}
 	}
 	if channel == "" {

@@ -1196,6 +1196,14 @@
     ],
     "e2e/suites/setup-cli": [
       "setup-cli"
+    ],
+    "internal/strictjson/": [
+      "rpc-ping",
+      "config-home"
+    ],
+    "internal/wiretypes/": [
+      "rpc-ping",
+      "ws-classification"
     ]
   },
   "exempt": {},

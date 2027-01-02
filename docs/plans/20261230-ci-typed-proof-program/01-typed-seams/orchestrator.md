@@ -186,15 +186,15 @@ Owns master rows R1 (01/01-01/07), R2 (C1/C2 modes), R3 (01/08).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
-| 01-decode-helper | PENDING | 0 | |
-| 02-rpc-epistemic-reasoning | PENDING | 0 | |
-| 03-rpc-kanban-skills | PENDING | 0 | |
-| 04-rpc-surfaces | PENDING | 0 | |
-| 05-comm-http-api-handlers | PENDING | 0 | |
-| 06-comm-http-server-config-service | PENDING | 0 | |
-| 07-config-warn-rollout | PENDING | 0 | |
-| 08-generated-wire-types | PENDING | 0 | |
+| 00T-gate-tests | TESTS_VALIDATED | 1 | commit 4880e0f01; RED verified in-session (vet undefined Decode; rpc+config pins FAIL); orchestrator delta: +internal/strictjson/doc.go scaffold, AGENTS.md Key Components row, e2e/manifest.json path_map entry, docs/workflows/strictjson.md (feature-doc gate) |
+| 01-decode-helper | REVIEWED | 1 | commit c9348dbdd; gate test diff = tag line + blank + unused encoding/json import removed (compile-required, assertions intact); +strictjson_edge_test.go per leaf T3; C1 verified: Warn/Strict modes, top-level-only Warn limitation, Strict Fields=first, v untouched |
+| 02-rpc-epistemic-reasoning | REVIEWED | 1 | commit 64963051b; gate TestStrictSeam_RetainClaimUnknownKey PASS; rpc package green; 7 reasoning decode sites converted (incl handleSessionClear beyond leaf anchor list of 6); purgeAutoClaims preview/execute responses stay map[string]any (2 sites; committed purge tests type-assert map) - baselined residual; handleSetBudgets decodes dynamic map[string]int (Lenient path) |
+| 03-rpc-kanban-skills | REVIEWED | 1 | commit 766bb1874; rpc.kanban+rpc.skills seams converted (11+12 map sites, 0 json.Unmarshal left); gate tests green; internal/rpc tests green; dev: kanban_test.go callRaw JSON-roundtrip helper for typed results (assertions intact); baseline shrunk 547->536 keys/1097->1066 (f13edda63) |
+| 04-rpc-surfaces | REVIEWED | 1 | commit 589ef0004; rpc.dev+rpc.queue+rpc.attention seams converted; AttentionResolve.Params stays map[string]any protocol-shaped exception (9 sites, all <= baseline); 5 existing tests adapted to typed results; surfaces_typed_pin_test.go adds first dev.go coverage; baseline shrunk 536->516 keys/1066->1024 (b4a60ee42) |
+| 05-comm-http-api-handlers | REVIEWED | 1 | commit c2f13a0b9; 20/20 request-decode sites via readStrictJSON (http.api); strict_body.go + readOptionalStrictJSON added (orchestrator repair: 3 `_ = s.readStrictJSON` replaced with if !readOptionalStrictJSON{return}; empty optional body no longer writes a 400); full comm/http suite green 109.8s; handleReasoningSetBudgets dynamic map passthrough |
+| 06-comm-http-server-config-service | REVIEWED | 1 | commit 8bc59ed5d; server.go typed WS/daemon-status/metrics responses; 25 remaining map[string]any recorded as keep-set/baseline candidates; wsProgressFrame 7-key wire contract preserved (leaf sketch 5 fields stale; existing server_test pins 7); config_service.go + writeLiveMetrics left baseline candidates |
+| 07-config-warn-rollout | REVIEWED | 1 | commit daf35e711; gate TestUnknownKeysWarn PASS; unknown_keys.go decodeConfigJSON clamps Strict->Warn (config never rejects; issue #195); json5_loader 2 decode sites converted; config package green |
+| 08-generated-wire-types | REVIEWED | 1 | commit a4417ed8d; tools/gen-wiretypes + internal/wiretypes/generated.go (200 schemas) + tests green; leaf malformed-key assertion stale (openapi fixed in 3a84d2679) -> synthetic spec test; registration: AGENTS.md Key Components rows, e2e/manifest.json path_map, docs/workflows/wiretypes.md, hook count 23->25 in AGENTS.md |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED

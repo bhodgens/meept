@@ -33,14 +33,14 @@ chmod +x .githooks/*
 
 ### pre-commit (Main Hook)
 
-Entry point that runs 24 checks. Since the gates-speedup change the chain
-dispatches INDEPENDENTLY: checks 1-15 and 17-24 run CONCURRENTLY (bash
+Entry point that runs 25 checks. Since the gates-speedup change the chain
+dispatches INDEPENDENTLY: checks 1-15 and 17-25 run CONCURRENTLY (bash
 background jobs, capped at `MEEPT_HOOKS_PARALLEL` slots, default 6), each
 writing its own output file, and every gate's full output is replayed in
-`[n/24]` numbered order after the join, so the transcript still reads like
+`[n/25]` numbered order after the join, so the transcript still reads like
 the old serial chain. Check 16 (`pre-commit-feature-docs`) is the only
 gate that can PROMPT the user (aider y/n) — it runs serially AFTER the
-parallel join with the real TTY. Check [0/24] (`pre-commit-worktreecfg`)
+parallel join with the real TTY. Check [0/25] (`pre-commit-worktreecfg`)
 stays the serial pre-flight. Any blocking gate failing => exit 1 (gates
 14/15 are report-only and never block). Escape hatches unchanged:
 `--no-verify`, and `MEEPT_PARALLEL_HOOKS=0` restores the old strictly
@@ -50,8 +50,8 @@ to bundle a sibling session's unstaged WIP).
 
 **Snapshot-gated Go gates (prepared-commit tree).** The worktree is shared
 with sibling agent sessions, so the Go-toolchain gates 1 (build), 2
-(consumer-tests), 4 (mutexio), 5 (u1000), 6 (vet), 8 (selflock) and 20
-(deadcode) no longer analyze the dirty working tree: the dispatcher
+(consumer-tests), 4 (mutexio), 5 (u1000), 6 (vet), 8 (selflock), 20
+(deadcode) and 25 (mapany) no longer analyze the dirty working tree: the dispatcher
 materializes the STAGED index once (`cp` of the index + `git checkout-index
 -a` into a temp dir with `.git` symlinked, ~1.5s wall) and runs those
 hooks with `cwd` + `GIT_WORK_TREE` + `GIT_INDEX_FILE` pinned inside it.
@@ -64,7 +64,7 @@ blobs via `git show :path` / the index and need no tree. If the snapshot
 cannot be built the dispatcher prints a loud WARN and falls back to
 working-tree mode — the mechanism itself never blocks a commit.
 
-The numbers below are the `[n/24]` labels `.githooks/pre-commit` prints:
+The numbers below are the `[n/25]` labels `.githooks/pre-commit` prints:
 
 | # | Hook | Purpose | Mode |
 |---|------|---------|------|
@@ -92,9 +92,10 @@ The numbers below are the `[n/24]` labels `.githooks/pre-commit` prints:
 | 22 | pre-commit-mcp-pin-check | Every `npx`/`uvx` command in `config/mcp_servers.json5` pins an exact version | parallel |
 | 23 | pre-commit-devbuild-install-pin | `make devbuild`'s voice install line stays pinned | parallel |
 | 24 | pre-commit-dart-deadcode | No orphaned public Dart widget/class (source scan; reviewed allowlist) | parallel |
+| 25 | pre-commit-mapany | Blocks NEW `map[string]any` in seam packages vs per-owner baseline; refuses staged baseline growth | snapshot |
 
 Steps 14 and 15 are reported but never block the commit. Steps 1-13,
-16-18, and 19-24 do.
+16-18, and 19-25 do.
 `pre-commit-staticcheck` is not in this list: it is standalone (run it directly,
 or via your editor) and additionally analyzes the tag-gated `magefiles` package
 with `-tags mage`.
@@ -128,8 +129,8 @@ the commit.
 the hook prints nothing and exits 0 — hooks run on every commit for every
 collaborator, and a machine without meept installed must never be bricked.
 
-It is deliberately kept out of the numbered `[n/24]` dispatch batch so the
-1-24 verdict replay and numbering stay intact, and it is safe to run
+It is deliberately kept out of the numbered `[n/25]` dispatch batch so the
+1-25 verdict replay and numbering stay intact, and it is safe to run
 directly:
 
 ```bash
@@ -950,9 +951,9 @@ extract_feature_name() {
 3. Register in the main `pre-commit` chain. Hooks are NOT auto-discovered —
    `pre-commit` runs an explicit `ENTRIES` list (`idx|name|blocking|snapshot|label`)
    passed to `pre-commit-dispatch-lib`. Add one line to `ENTRIES` (e.g.
-   `25|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/24]`
+   `26|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/25]`
    denominator in `pre-commit` + `pre-commit-dispatch-lib`, plus the
-   `blocked at [1/24]` pin in `scripts/gates-speedup-selftest.sh`.
+   `blocked at [1/25]` pin in `scripts/gates-speedup-selftest.sh`.
 4. Update this README
 
    `pre-commit-devbuild-install-pin` is registered as entry 23
@@ -961,6 +962,10 @@ extract_feature_name() {
    runs `flutter test test/qa/dart_deadcode_test.dart` inside
    `ui/flutter_ui` against the working tree, scoped by the staged path list —
    see "Dart deadcode gate" in the Flutter section above.
+   `pre-commit-mapany` is entry 25 (`blocking=1`, `snapshot=1`): it runs the
+   mapany analyzer on the three seam packages against
+   `tools/analyzers/mapany/baseline.txt` and, when the baseline file is
+   staged, runs `scripts/mapany-baseline-growth-check.sh --base-ref HEAD`.
 
 ---
 

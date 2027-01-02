@@ -10,41 +10,48 @@ package llm
 import (
 	"slices"
 	"sort"
-	"sync"
 )
 
-// swapEndpointsMu guards swapEndpoints. It is a separate mutex from m.mu so
-// the marker can be set before/around RegisterConfig without ordering
-// questions.
-var (
-	swapEndpointsMu sync.RWMutex
-	swapEndpoints   = map[string]struct{}{}
-)
+// swap markers live ON the RuntimeManager (swapEndpoints / swapEndpointsMu,
+// declared in runtime_manager.go): per-manager isolation so a test's
+// ephemeral httptest host:port cannot leak into a later test that reuses the
+// same port (the daemon owns one manager, so per-manager == process-wide).
 
-// RegisterSwapEndpoint marks endpointKey as the llama-swap proxy endpoint.
-// Idempotent.
+// RegisterSwapEndpoint marks endpointKey as the llama-swap proxy endpoint on
+// this manager. Idempotent.
 func (m *RuntimeManager) RegisterSwapEndpoint(endpointKey string) {
-	swapEndpointsMu.Lock()
-	defer swapEndpointsMu.Unlock()
-	swapEndpoints[endpointKey] = struct{}{}
+	if m == nil {
+		return
+	}
+	m.swapEndpointsMu.Lock()
+	defer m.swapEndpointsMu.Unlock()
+	if m.swapEndpoints == nil {
+		m.swapEndpoints = make(map[string]struct{})
+	}
+	m.swapEndpoints[endpointKey] = struct{}{}
 }
 
 // IsSwapEndpoint reports whether endpointKey was marked as the llama-swap
 // proxy endpoint.
 func (m *RuntimeManager) IsSwapEndpoint(endpointKey string) bool {
-	swapEndpointsMu.RLock()
-	defer swapEndpointsMu.RUnlock()
-	_, ok := swapEndpoints[endpointKey]
+	if m == nil {
+		return false
+	}
+	m.swapEndpointsMu.RLock()
+	defer m.swapEndpointsMu.RUnlock()
+	_, ok := m.swapEndpoints[endpointKey]
 	return ok
 }
 
 // hasSwapEndpoint reports whether ANY endpoint is marked as the llama-swap
-// proxy. Package-level marker state means this is process-wide rather than
-// per-manager, which matches the daemon's process-singleton reality.
+// proxy on this manager.
 func (m *RuntimeManager) hasSwapEndpoint() bool {
-	swapEndpointsMu.RLock()
-	defer swapEndpointsMu.RUnlock()
-	return len(swapEndpoints) > 0
+	if m == nil {
+		return false
+	}
+	m.swapEndpointsMu.RLock()
+	defer m.swapEndpointsMu.RUnlock()
+	return len(m.swapEndpoints) > 0
 }
 
 // HasSwapEndpoint is the exported twin of hasSwapEndpoint for daemon wiring
@@ -55,12 +62,15 @@ func (m *RuntimeManager) HasSwapEndpoint() bool {
 
 // SwapEndpointKeys returns the marked swap endpoint keys, sorted.
 func (m *RuntimeManager) SwapEndpointKeys() []string {
-	swapEndpointsMu.RLock()
-	keys := make([]string, 0, len(swapEndpoints))
-	for k := range swapEndpoints {
+	if m == nil {
+		return nil
+	}
+	m.swapEndpointsMu.RLock()
+	keys := make([]string, 0, len(m.swapEndpoints))
+	for k := range m.swapEndpoints {
 		keys = append(keys, k)
 	}
-	swapEndpointsMu.RUnlock()
+	m.swapEndpointsMu.RUnlock()
 	sort.Strings(keys)
 	return keys
 }
@@ -91,9 +101,9 @@ func (m *RuntimeManager) QueueSwapLocalModel(rec ModelRecord) {
 func (m *RuntimeManager) LlamaSwapModelIDs(endpointKey string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	swapEndpointsMu.RLock()
-	_, isSwap := swapEndpoints[endpointKey]
-	swapEndpointsMu.RUnlock()
+	m.swapEndpointsMu.RLock()
+	_, isSwap := m.swapEndpoints[endpointKey]
+	m.swapEndpointsMu.RUnlock()
 	if !isSwap {
 		return nil
 	}

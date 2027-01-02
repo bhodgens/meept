@@ -52,8 +52,10 @@ func LoadJSON5(path string, v any) error {
 		return fmt.Errorf("failed to normalize groups section in %s: %w", path, err)
 	}
 
-	// Unmarshal with detailed error handling for type mismatches
-	if err := json.Unmarshal(stdJSON, v); err != nil {
+	// Decode through the config.load seam (Warn mode: unknown top-level keys
+	// are logged, never rejected — issue #195 tolerance) with detailed error
+	// handling for type mismatches.
+	if err := decodeConfigJSON(stdJSON, v); err != nil {
 		return wrapJSONUnmarshalError(err, path)
 	}
 	// Leaf 10: presence-detect plans.approval.require_approval for full
@@ -570,7 +572,7 @@ func LoadJSON5Bytes(data []byte, v any) error {
 	if err != nil {
 		return fmt.Errorf("failed to normalize groups section: %w", err)
 	}
-	if err := json.Unmarshal(stdJSON, v); err != nil {
+	if err := decodeConfigJSON(stdJSON, v); err != nil {
 		return fmt.Errorf("failed to unmarshal JSON5: %w", err)
 	}
 	// Leaf 10: presence-detect plans.approval.require_approval for full

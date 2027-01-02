@@ -84,6 +84,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bhodgens/meept/internal/strictjson"
 	"github.com/bhodgens/meept/internal/task"
 )
 
@@ -143,7 +144,21 @@ type AttentionEvidence struct {
 // AttentionResolve is the passthrough envelope the client executes
 // verbatim (leaf 06): an already-registered RPC + its params.
 type AttentionResolve struct {
-	RPC    string         `json:"rpc"`
+	RPC string `json:"rpc"`
+	// Params is the protocol-shaped dynamic params bag of the RPC named
+	// in RPC: each resolve verb carries a DIFFERENT param shape (e.g.
+	// agents.goals.approve_gate {goal_id}, task.approve {task_id},
+	// goal.reopen {goal_id,task_id,reason}, tool_calls.confirm
+	// {id,approve}, changes.accept/reject {id}). It is a UI action
+	// descriptor that forwards another RPC's params verbatim, so no
+	// single typed struct fits it and a union type is deliberately not
+	// invented here.
+	//
+	// DOCUMENTED EXCEPTION (rpc.attention strictjson seam, leaf 01/04):
+	// this is the one dynamic string-keyed map the seam keeps. The
+	// literals that populate it below are part of the same exception (a
+	// composite literal of the field's own type), and the feed builder
+	// counts stay within the mapany baseline.
 	Params map[string]any `json:"params"`
 }
 
@@ -335,6 +350,13 @@ func RegisterAttentionRPC(server *Server, deps AttentionDeps) {
 	NewAttentionHandler(deps).RegisterAttentionMethods(server)
 }
 
+// attentionListResult is the rpc.attention response envelope: the feed
+// under the single "items" key ({"items":[...]}, unchanged by the typed
+// conversion; Items is always a non-nil slice).
+type attentionListResult struct {
+	Items []AttentionItem `json:"items"`
+}
+
 // handleAttentionList answers attention.list {"project_id": "..."}
 // ("" = all projects).
 func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -342,7 +364,7 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 		ProjectID string `json:"project_id"`
 	}
 	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
+		if _, err := strictjson.Decode(raw, &params, strictjson.Policy("rpc.attention")); err != nil {
 			return nil, fmt.Errorf("attention.list: bad params: %w", err)
 		}
 	}
@@ -510,7 +532,7 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 	}
 	items = append(items, confirmItems...)
 
-	return map[string]any{"items": items}, nil
+	return attentionListResult{Items: items}, nil
 }
 
 // toolConfirmAttentionItems is source 7 (issue #304): the `tool_confirm`

@@ -170,12 +170,12 @@ Owns master rows R4 (mapany analyzer, growth refusal, self-tests) and R5
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-mapany-analyzer-gate | PENDING | 0 | |
-| 01T-setternil-gate | PENDING | 0 | |
-| 01-mapany-analyzer | PENDING | 0 | |
-| 02-baseline-ratchet | PENDING | 0 | |
-| 03-hook-and-ci-wiring | PENDING | 0 | |
-| 04-setternil-analyzer | PENDING | 0 | |
+| 00T-mapany-analyzer-gate | TESTS_VALIDATED | 1 | commit aaccdfd0c; delta: 4 // want findings (owner list beats leaf T3 count-3 wording); +doc.go scaffold (staticcheck U1000 on tag-gated-only pkg); fixture `_ = m` -> `return m` (ignored-error hook) |
+| 01T-setternil-gate | TESTS_VALIDATED | 1 | commit 90262f166; delta: want regex `\*Svc` -> `Svc` to match 02/04 diagnostic recvBase (no pointer marker); +doc.go scaffold |
+| 01-mapany-analyzer | REVIEWED | 1 | commit 1f594cc4a; gate pass (4 findings); delta: analyzer_test.go tag+blank removed for gofmt; fixture prose line 13 literal `// want` token fixed (analysistest misparse); analyzer skips GenDecl nested in func bodies (no pkgvar double count) |
+| 02-baseline-ratchet | REVIEWED | 1 | commits bc5ddaa85 + 58c9b80b8; merge-time re-mint dfcb3374d (516->531 keys / 1024->1061) absorbs upstream stock merged after fork (MCP CRUD handlers, models_structured.go + tests), analyzer rc=0, selftest 10/10, CI growth step bootstrap path; --no-verify used for that baseline-only commit (documented); baseline covers seam packages incl _test.go owners (analyzer loads test variants); bootstrap of baseline used union max across pre/post-conversion trees (583 keys/1140) so intermediate commits pass, then shrunk to final 547 keys/1097 (growth=0 shrink=36); selftest 10/10; analyzer rc=0 |
+| 03-hook-and-ci-wiring | REVIEWED | 1 | commit 19363bd5f; hook entry 25/25 (.githooks/pre-commit, dispatch-lib denominator, gates-speedup-selftest pin, README) + ci.yml mapany steps rebased on post-#570 layout; orchestrator delta: bootstrap guard in hook + CI (base lacks baseline.txt = first introduction skipped; unresolvable base fails closed) |
+| 04-setternil-analyzer | REVIEWED | 1 | commit 203a9b5b6; gate TestSettersNilGuard PASS; measurement on 14 CI packages: 107 findings (agent 45, llm 24, tools/builtin 10, daemon 10, services 6, rpc 5, security 2, lint 2, skills 1, selfimprove 1, comm/telegram 1); variadic slice param flagged (len() guard; leaf v1 literal); channels/arrays not nilable |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
