@@ -190,7 +190,7 @@ Output: APPROVED or a specific gap list with file:line.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 01-build-unblock | COMPLETE | 1 | gate green: analyze + full flutter test + ios build + go http/config |
-| 02-ios-shell | PENDING | 0 | |
+| 02-ios-shell | COMPLETE | 1 | gate green: analyze + full flutter test 2308 + ios build + go http/config; 40 ios tests |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 
@@ -234,20 +234,29 @@ Test leaves: `01-build-unblock/00T-daemon-pairing-gate.md`, `02-ios-shell/00T-io
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1 | remote pairing flag + cert_sha256 | 01/03 | internal/comm/http pairing tests | n/a (httptest) | PENDING |
-| F2 | client pinner stores/verifies paired fp | 01/04 | test/services/daemon_cert_pinner_ios_test.dart | n/a | PENDING |
-| F3 | platform gate predicates | 01/02 | test/core/platform_target_test.dart | n/a | PENDING |
-| F4 | shell responsive layout (C4/C5/C7) | 02/01 | test/features/ios/ios_shell_test.dart | n/a | PENDING |
-| F5 | composer fill + modes (C6) | 02/02 | test/features/ios/ios_composer_test.dart | n/a | PENDING |
-| F6 | tray gesture + strip | 02/03 | test/features/ios/ios_sidebar_tray_test.dart | n/a | PENDING |
-| F7 | context sheet tabs | 02/04 | test/features/ios/ios_context_sheet_test.dart | n/a | PENDING |
-| F8 | session column touch + chat surface | 02/05, 02/06 | test/features/ios/ios_session_column_test.dart | n/a | PENDING |
+| F1 | remote pairing flag + cert_sha256 | 01/03 | internal/comm/http pairing tests | VALIDATED | PENDING |
+| F2 | client pinner stores/verifies paired fp | 01/04 | test/services/daemon_cert_pinner_ios_test.dart | VALIDATED | PENDING |
+| F3 | platform gate predicates | 01/02 | test/core/platform_target_test.dart | VALIDATED | PENDING |
+| F4 | shell responsive layout (C4/C5/C7) | 02/01 | test/features/ios/ios_shell_test.dart | VALIDATED | PENDING |
+| F5 | composer fill + modes (C6) | 02/02 | test/features/ios/ios_composer_test.dart | VALIDATED | PENDING |
+| F6 | tray gesture + strip | 02/03 | test/features/ios/ios_sidebar_tray_test.dart | VALIDATED | PENDING |
+| F7 | context sheet tabs | 02/04 | test/features/ios/ios_context_sheet_test.dart | VALIDATED | PENDING |
+| F8 | session column touch + chat surface | 02/05, 02/06 | test/features/ios/ios_session_column_test.dart | VALIDATED | PENDING |
 
-Statuses: PENDING | DELTA | VALIDATED. Delta log: none yet.
+Statuses: PENDING | DELTA | VALIDATED. Delta log: gate fixtures re-scoped platform override to addTearDown (808664df1); context-sheet branches assertion + composer unused import + branches body verbatim (ed9bc8874); theme-law fixes for composer shadow and plans body const (commit N).
 
 ## Frozen Documents
 
 Leaf documents freeze at dispatch. Corrections ride dispatch context as dated addenda. Never edit a dispatched leaf document mid-execution.
+
+## Wave-2 Integration Gate (2027-01-01)
+
+- flutter analyze: ANALYZE=0 (clean)
+- full flutter test: 2308/2308 passed (TEST=0)
+- flutter build ios --no-codesign: Runner.app 31.6MB built (BUILD=0)
+- go test ./internal/comm/http/... ./internal/config/...: ok (GO_EXIT=0)
+- Gate tests: ios_shell 6/6, ios_composer 6/6, ios_sidebar_tray 7/7, ios_context_sheet 3/3, ios_chat_surface 4/4, ios_session_column 10/10
+- Issues: #610 #611 #612 #614 filed, mitigated, closed. #615 (desktop 288pt badge overflow, out of scope) open.
 
 ## Open Questions
 

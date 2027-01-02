@@ -166,3 +166,8 @@ Committed gate tests at ui/flutter_ui/test/features/ios/: ios_shell_test.dart, i
 - Edge-swipe thresholds: 28px left-edge zone, 34px open drag, 40px close drag (mockup `shared/core.js`).
 - In landscape the strip hides the "sessions" text label; only the chevron shows.
 - Session column header contract (current Flutter UI, keep): `sessions | collections` lane tabs, search/+ /<< icons row, filter summary popover, group collapse; do not replace with chip rows.
+
+
+## Closeout (2027-01-01)
+
+Branch 02-ios-shell COMPLETE. Wave-2 integration gate: flutter analyze 0, full flutter test 2308/2308, flutter build ios --no-codesign 0 (Runner.app 31.6MB), go test http+config 0. All C4-C7 gate tests and leaf tests green. Commits: gate 54a4bef85, fixture fix 808664df1, 01 384091357, reconcile ed9bc8874, 02 f0b9490c5, 03+04 974587357, 06 531bb701c, 05 b1c2f8ff8, theme fix (N).
