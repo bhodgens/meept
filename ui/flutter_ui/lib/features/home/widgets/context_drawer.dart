@@ -526,7 +526,10 @@ class DrawerPlansTabBody extends StatelessWidget {
   const DrawerPlansTabBody({super.key});
 
   @override
-  Widget build(BuildContext context) => const _PlanBody();
+  // Palette-repaint law: _PlanBody reads CyberpunkColors.*, so a const
+  // instance would freeze its colours.
+  // ignore: prefer_const_constructors
+  Widget build(BuildContext context) => _PlanBody();
 }
 
 /// The plan the drawer describes (live plan first, then the session-bound

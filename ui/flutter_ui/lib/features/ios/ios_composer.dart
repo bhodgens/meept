@@ -149,7 +149,7 @@ class _IosComposerState extends ConsumerState<IosComposer> {
                   borderRadius: BorderRadius.circular(99),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.55),
+                      color: roles.background.withValues(alpha: 0.55),
                       blurRadius: 22,
                       offset: const Offset(0, 8),
                     ),

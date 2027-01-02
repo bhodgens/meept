@@ -177,8 +177,10 @@ class _IosContextSheetState extends State<IosContextSheet> {
   Widget _bodyFor(ContextTab tab) {
     return switch (tab) {
       ContextTab.session => const DrawerSessionTabBody(),
+      // Palette-repaint law: this body reads CyberpunkColors.*, so a const
+      // instance would freeze its colours.
       // ignore: prefer_const_constructors
-      ContextTab.plans => const DrawerPlansTabBody(),
+      ContextTab.plans => DrawerPlansTabBody(),
       // Palette-repaint law: this body reads CyberpunkColors.*, so a const
       // instance would freeze its colours.
       // ignore: prefer_const_constructors
