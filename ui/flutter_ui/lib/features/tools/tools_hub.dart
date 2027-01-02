@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../models/api_models.dart' show SearchScope;
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/app_palette.dart';
@@ -12,6 +13,7 @@ import '../../widgets/tool_panel_shell.dart';
 import '../calendar/calendar_panel.dart';
 import '../home/surface_kit.dart';
 import '../home/tools_dropdown.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../kanban/kanban_tab.dart';
 import '../memory/memory_panel.dart';
 import '../metrics/metrics_panel.dart';
@@ -127,6 +129,11 @@ SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
   }
 }
 
+/// C2 collapse breakpoint: below this hub body width the 3-pane split is
+/// replaced by a top category strip + full-width tool list, and selecting a
+/// tool pushes the panel page. Desktop widths keep the 3-pane layout.
+const double _toolsCollapseWidth = 760;
+
 /// Three-column tools surface: category nav, tool rows, persistent panel host.
 ///
 /// Structure (mockup `.scratch/sketches/queue-automations-tools/03-tools`, on
@@ -168,6 +175,12 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   String _query = '';
 
   int _refreshTick = 0;
+
+  /// C2: below [_toolsCollapseWidth] the hub collapses to list-first — the
+  /// 3-pane split (category nav | list | panel host) cannot fit, so selecting
+  /// a row pushes the panel page (with an `ios-panel-back` affordance) and
+  /// back returns to the full-width list.
+  bool _detailOpen = false;
 
   /// Focus anchor for the hub's esc handler.
   ///
@@ -216,13 +229,19 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         entry,
   ];
 
-  Future<void> _selectTool(String id) async {
-    if (id == _selectedId) return;
+  Future<void> _selectTool(String id, {bool openDetail = false}) async {
+    if (id == _selectedId) {
+      if (openDetail && mounted) {
+        setState(() => _detailOpen = true);
+      }
+      return;
+    }
     final allowed = await ref.read(toolExitGuardProvider).requestExit();
     if (!allowed || !mounted) return;
     setState(() {
       _selectedId = id;
       _refreshTick++;
+      if (openDetail) _detailOpen = true;
     });
   }
 
@@ -295,7 +314,10 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                 tooltip: 'reload this tool from the daemon',
                 icon: const Icon(Icons.refresh, size: 16),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                constraints: BoxConstraints(
+                  minWidth: isIosPlatform ? kIosTouchTarget : 28,
+                  minHeight: isIosPlatform ? kIosTouchTarget : 28,
+                ),
                 color: CyberpunkColors.active.textMuted,
                 onPressed: _refresh,
               ),
@@ -304,6 +326,22 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
+                // C2: below 760pt the 3-pane Row overflows; collapse to a top
+                // category strip + full-width list, with the panel pushed as
+                // a detail page on selection.
+                if (constraints.maxWidth < _toolsCollapseWidth) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildCategoryStrip(),
+                      Expanded(
+                        child: _detailOpen
+                            ? _buildNarrowDetail(availability)
+                            : _buildToolList(tools, availability, narrow: true),
+                      ),
+                    ],
+                  );
+                }
                 final narrow = constraints.maxWidth < 900;
                 final navWidth = narrow ? 148.0 : 172.0;
                 return Row(
@@ -375,11 +413,55 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     );
   }
 
-  Widget _categoryItem(String category, AppPalette palette) {
+  /// C2 narrow: the category nav becomes a horizontally scrolling top strip.
+  Widget _buildCategoryStrip() {
+    final palette = CyberpunkColors.active;
+    return DecoratedBox(
+      key: const ValueKey('tools-category-nav'),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.border)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          children: [
+            for (final category in kToolCategoryOrder)
+              _categoryItem(category, palette, strip: true),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryItem(
+    String category,
+    AppPalette palette, {
+    bool strip = false,
+  }) {
     final active = category == _category;
     final count = category == 'all'
         ? kToolEntries.length
         : kToolEntries.where((entry) => entry.category == category).length;
+    final touch = strip && isIosPlatform;
+    final label = Text(
+      category,
+      key: ValueKey('tools-category-label-$category'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: CyberpunkTypography.bodySmall.copyWith(
+        fontSize: 11,
+        color: active ? palette.textPrimary : palette.textMuted,
+      ),
+    );
+    final countText = Text(
+      '$count',
+      key: ValueKey('tools-category-count-$category'),
+      style: CyberpunkTypography.bodySmall.copyWith(
+        fontSize: 11,
+        color: palette.textMuted,
+      ),
+    );
     return Semantics(
       button: true,
       selected: active,
@@ -389,44 +471,50 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         child: InkWell(
           key: ValueKey('tools-category-$category'),
           onTap: () => setState(() => _category = category),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
-            decoration: BoxDecoration(
-              color: active
-                  ? palette.accent.withValues(alpha: 0.10)
-                  : CyberpunkColors.blackTransparent(0.0),
-              border: Border(
-                left: BorderSide(
-                  color: active
-                      ? palette.accent
-                      : CyberpunkColors.blackTransparent(0.0),
-                  width: 2,
-                ),
+          child: ConstrainedBox(
+            constraints: strip
+                ? BoxConstraints(
+                    minHeight: touch ? kIosTouchTarget : 32,
+                    minWidth: touch ? kIosTouchTarget : 0,
+                  )
+                : const BoxConstraints(),
+            child: Container(
+              padding: strip
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+                  : const EdgeInsets.fromLTRB(14, 6, 10, 6),
+              decoration: BoxDecoration(
+                color: active
+                    ? palette.accent.withValues(alpha: 0.10)
+                    : CyberpunkColors.blackTransparent(0.0),
+                border: strip
+                    ? Border(
+                        bottom: BorderSide(
+                          color: active
+                              ? palette.accent
+                              : CyberpunkColors.blackTransparent(0.0),
+                          width: 2,
+                        ),
+                      )
+                    : Border(
+                        left: BorderSide(
+                          color: active
+                              ? palette.accent
+                              : CyberpunkColors.blackTransparent(0.0),
+                          width: 2,
+                        ),
+                      ),
               ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    category,
-                    key: ValueKey('tools-category-label-$category'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      fontSize: 11,
-                      color: active ? palette.textPrimary : palette.textMuted,
+              child: strip
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [label, const SizedBox(width: 6), countText],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: label),
+                        countText,
+                      ],
                     ),
-                  ),
-                ),
-                Text(
-                  '$count',
-                  key: ValueKey('tools-category-count-$category'),
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    fontSize: 11,
-                    color: palette.textMuted,
-                  ),
-                ),
-              ],
             ),
           ),
         ),
@@ -436,13 +524,16 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
 
   Widget _buildToolList(
     List<ToolEntry> tools,
-    ToolsAvailabilityState availability,
-  ) {
+    ToolsAvailabilityState availability, {
+    bool narrow = false,
+  }) {
     final palette = CyberpunkColors.active;
     final filtered = _category != 'all' || _query.trim().isNotEmpty;
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: palette.border)),
+        border: narrow
+            ? null
+            : Border(right: BorderSide(color: palette.border)),
       ),
       child: tools.isEmpty
           ? Padding(
@@ -465,14 +556,19 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final entry in tools) _toolRow(entry, availability),
+                  for (final entry in tools)
+                    _toolRow(entry, availability, narrow: narrow),
                 ],
               ),
             ),
     );
   }
 
-  Widget _toolRow(ToolEntry entry, ToolsAvailabilityState availability) {
+  Widget _toolRow(
+    ToolEntry entry,
+    ToolsAvailabilityState availability, {
+    bool narrow = false,
+  }) {
     final palette = CyberpunkColors.active;
     final state = availability.forTool(entry.id);
     final tone = surfaceToneForAvailability(state);
@@ -485,77 +581,88 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         type: MaterialType.transparency,
         child: InkWell(
           key: ValueKey('tool-row-${entry.id}'),
-          onTap: () => _selectTool(entry.id),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: selected ? palette.accent.withValues(alpha: 0.12) : null,
-              border: Border(
-                left: BorderSide(
-                  color: selected
-                      ? palette.accent
-                      : CyberpunkColors.blackTransparent(0.0),
-                  width: 2,
-                ),
-                bottom: BorderSide(
-                  color: palette.border.withValues(alpha: 0.5),
+          onTap: () => _selectTool(entry.id, openDetail: narrow),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: isIosPlatform ? kIosTouchTarget : 0,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected ? palette.accent.withValues(alpha: 0.12) : null,
+                border: Border(
+                  left: BorderSide(
+                    color: selected
+                        ? palette.accent
+                        : CyberpunkColors.blackTransparent(0.0),
+                    width: 2,
+                  ),
+                  bottom: BorderSide(
+                    color: palette.border.withValues(alpha: 0.5),
+                  ),
                 ),
               ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: SurfaceStateDot(
-                    key: ValueKey('tool-row-dot-${entry.id}'),
-                    tone: tone,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: SurfaceStateDot(
+                      key: ValueKey('tool-row-dot-${entry.id}'),
+                      tone: tone,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        entry.label,
-                        key: ValueKey('tool-row-name-${entry.id}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CyberpunkTypography.bodyMedium.copyWith(
-                          fontSize: 12,
-                          color: palette.textPrimary,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry.label,
+                          key: ValueKey('tool-row-name-${entry.id}'),
+                          maxLines: narrow ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodyMedium.copyWith(
+                            fontSize: 12,
+                            color: palette.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        entry.description,
-                        key: ValueKey('tool-row-purpose-${entry.id}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          fontSize: 11,
-                          color: palette.textMuted,
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.description,
+                          key: ValueKey('tool-row-purpose-${entry.id}'),
+                          maxLines: narrow ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            fontSize: 11,
+                            color: palette.textMuted,
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // The state WORD, never a colour-only dot (principle 4).
+                  // Bounded so a long state word ellipsizes instead of
+                  // overflowing the row at narrow widths.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: narrow ? 84 : 96),
+                    child: Text(
+                      state.label,
+                      key: ValueKey('tool-row-state-${entry.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        fontSize: 10,
+                        color: tone == SurfaceTone.neutral
+                            ? palette.textMuted
+                            : tone.color,
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                // The state WORD, never a colour-only dot (principle 4).
-                Text(
-                  state.label,
-                  key: ValueKey('tool-row-state-${entry.id}'),
-                  maxLines: 1,
-                  textAlign: TextAlign.right,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    fontSize: 10,
-                    color: tone == SurfaceTone.neutral
-                        ? palette.textMuted
-                        : tone.color,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -563,7 +670,55 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     );
   }
 
-  Widget _buildPanelHost(ToolsAvailabilityState availability) {
+  /// C2 narrow detail: the selected tool's panel pushed full-width with an
+  /// `ios-panel-back` (>=44pt) affordance returning to the tool list.
+  Widget _buildNarrowDetail(ToolsAvailabilityState availability) {
+    final palette = CyberpunkColors.active;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey('tools-hub-detail-bar'),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: palette.border)),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: isIosPlatform ? kIosTouchTarget : 40,
+                height: isIosPlatform ? kIosTouchTarget : 40,
+                child: IconButton(
+                  key: const ValueKey('ios-panel-back'),
+                  tooltip: 'back to tools',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.arrow_back, size: 18, color: palette.accent),
+                  onPressed: () => setState(() => _detailOpen = false),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  'tools',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CyberpunkTypography.label.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 10,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _buildPanelHost(availability, showBack: false)),
+      ],
+    );
+  }
+
+  Widget _buildPanelHost(
+    ToolsAvailabilityState availability, {
+    bool showBack = true,
+  }) {
     final palette = CyberpunkColors.active;
     final entry = _selectedEntry;
     final id = entry?.id ?? _selectedId;
@@ -585,14 +740,16 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconButton(
-                key: const ValueKey('tools-hub-back'),
-                icon: const Icon(Icons.arrow_back, size: 18),
-                color: palette.accent,
-                tooltip: 'back (esc)',
-                onPressed: _leaveHub,
-              ),
-              const SizedBox(width: 2),
+              if (showBack) ...[
+                IconButton(
+                  key: const ValueKey('tools-hub-back'),
+                  icon: const Icon(Icons.arrow_back, size: 18),
+                  color: palette.accent,
+                  tooltip: 'back (esc)',
+                  onPressed: _leaveHub,
+                ),
+                const SizedBox(width: 2),
+              ],
               Icon(icon, size: 16, color: palette.textMuted),
               const SizedBox(width: 8),
               Expanded(
