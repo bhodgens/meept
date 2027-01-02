@@ -236,3 +236,38 @@ func TestLlamaSwapTeardownNonSwapPathsUnchanged(t *testing.T) {
 		t.Fatalf("direct llama-server erase = %v, want exactly [POST /slots/0?action=erase] (byte-identical to today)", reqs)
 	}
 }
+
+// TestSwapEndpointMarkerIsPerManager pins the isolation of the llama-swap
+// endpoint marker: it lives on the RuntimeManager, NOT in process-global
+// state. A key registered on one manager must not classify the same key as
+// swap on another manager — a process-global marker let an earlier test's
+// ephemeral httptest host:port leak into a later test whose server reused
+// the port, silently routing its direct erase into the swap branch (which
+// skips with 0 erases when no ModelKeys are registered; TestSharedRuntimeSkip
+// under CI load).
+func TestSwapEndpointMarkerIsPerManager(t *testing.T) {
+	stub := newSwapStub(t)
+	key := "llama-cpp:" + hostPortOf(t, stub.srv.URL)
+
+	swapMgr := llm.NewRuntimeManager(teardownLogger())
+	swapMgr.RegisterSwapEndpoint(key)
+	if !swapMgr.IsSwapEndpoint(key) || !swapMgr.HasSwapEndpoint() {
+		t.Fatal("registering manager must report the swap endpoint")
+	}
+
+	directMgr := llm.NewRuntimeManager(teardownLogger())
+	if directMgr.IsSwapEndpoint(key) || directMgr.HasSwapEndpoint() {
+		t.Fatal("swap marker leaked across managers (process-global state)")
+	}
+	registerTeardownRuntime(t, directMgr, key, stub.srv.URL)
+	adapter := llm.NewLlamaServerTeardown(directMgr, func() map[string]string {
+		return map[string]string{"sess-direct": key}
+	}, 2*time.Second, teardownLogger())
+	if err := adapter.Teardown(context.Background(), "sess-direct", key); err != nil {
+		t.Fatalf("direct teardown: %v", err)
+	}
+	got := stub.snapshot()
+	if len(got) != 1 || got[0] != "POST /slots/0?action=erase" {
+		t.Fatalf("direct erase = %v, want exactly [POST /slots/0?action=erase]", got)
+	}
+}

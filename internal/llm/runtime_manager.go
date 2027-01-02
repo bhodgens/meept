@@ -84,6 +84,17 @@ type RuntimeManager struct {
 	swapDispatchMu   sync.Mutex
 	swapDispatchBase map[string]string
 	swapDispatchSess map[string]swapSessionBinding
+	// swapEndpoints marks endpoint keys that are the llama-swap proxy
+	// (llama-swap-runtime C7). Per-manager, not process-global: a
+	// process-global marker let a test's ephemeral httptest host:port leak
+	// into a later test whose server reused the same port, silently
+	// routing its direct llama-server erase into the swap branch. The
+	// daemon owns exactly one RuntimeManager, so per-manager is identical
+	// to process-wide there. swapEndpointsMu is a separate mutex from m.mu
+	// so the marker can be read while m.mu is held (IsSwapEndpoint call
+	// sites); the only nesting order is m.mu -> swapEndpointsMu.
+	swapEndpointsMu sync.RWMutex
+	swapEndpoints   map[string]struct{}
 	// sweepSignal sends a signal to a runtime pid during the startup orphan
 	// sweep. Production sends to the process group; tests inject a recorder so
 	// the sweep never signals a real pid.
@@ -145,6 +156,7 @@ func NewRuntimeManager(logger *slog.Logger) *RuntimeManager {
 		swapDispatchBase: make(map[string]string),
 		swapDispatchSess: make(map[string]swapSessionBinding),
 		swapModelNames:   make(map[string]map[string]string),
+		swapEndpoints:    make(map[string]struct{}),
 	}
 }
 

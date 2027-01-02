@@ -137,9 +137,9 @@ func (m *RuntimeManager) SwapDispatchTTL(endpointKey string) (time.Duration, boo
 // (the swap endpoint registration is written once per endpoint key; a
 // later local-model merge copies the same value).
 func (m *RuntimeManager) swapDispatchTTLLocked(endpointKey string) (time.Duration, bool) {
-	swapEndpointsMu.RLock()
-	_, isSwap := swapEndpoints[endpointKey]
-	swapEndpointsMu.RUnlock()
+	m.swapEndpointsMu.RLock()
+	_, isSwap := m.swapEndpoints[endpointKey]
+	m.swapEndpointsMu.RUnlock()
 	if !isSwap {
 		return 0, false
 	}
