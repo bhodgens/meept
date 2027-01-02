@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/metrics_provider.dart';
 import '../../models/api_models.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../../widgets/tool_panel_shell.dart';
 
 /// Metrics panel - live queue depth, active agents, job counts, and
@@ -96,6 +98,12 @@ class _MetricsPanelState extends ConsumerState<MetricsPanel> {
         IconButton(
           icon: const Icon(Icons.refresh, size: 18),
           color: CyberpunkColors.orangePrimary,
+          constraints: isIosPlatform
+              ? const BoxConstraints(
+                  minWidth: kIosTouchTarget,
+                  minHeight: kIosTouchTarget,
+                )
+              : null,
           tooltip: 'refresh metrics',
           onPressed: () => ref.read(metricsProvider.notifier).refresh(),
         ),

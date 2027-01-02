@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import 'json5_ish.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 
 /// Multi-user awareness section for the settings panel (client-tooling leaf).
 ///
@@ -141,6 +143,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final ios = isIosPlatform;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -172,25 +175,36 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
                   ),
                 )
               else ...[
-                Text(
-                  switch (_multiUserEnabled) {
-                    true => 'multi-user: on',
-                    false => 'multi-user: off',
-                    null => 'multi-user: unknown',
-                  },
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    fontFamily: 'SourceCodePro',
-                    fontSize: 10,
-                    color: switch (_multiUserEnabled) {
-                      true => CyberpunkColors.greenSuccess,
-                      false => CyberpunkColors.active.textMuted,
-                      null => CyberpunkColors.redAlert,
+                Flexible(
+                  child: Text(
+                    switch (_multiUserEnabled) {
+                      true => 'multi-user: on',
+                      false => 'multi-user: off',
+                      null => 'multi-user: unknown',
                     },
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      fontFamily: 'SourceCodePro',
+                      fontSize: 10,
+                      color: switch (_multiUserEnabled) {
+                        true => CyberpunkColors.greenSuccess,
+                        false => CyberpunkColors.active.textMuted,
+                        null => CyberpunkColors.redAlert,
+                      },
+                    ),
                   ),
                 ),
                 IconButton(
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: ios
+                      ? VisualDensity.standard
+                      : VisualDensity.compact,
                   iconSize: 14,
+                  constraints: ios
+                      ? const BoxConstraints(
+                          minWidth: kIosTouchTarget,
+                          minHeight: kIosTouchTarget,
+                        )
+                      : null,
                   tooltip: 'refresh',
                   icon: Icon(
                     Icons.refresh,

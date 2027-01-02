@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../widgets/tool_panel_shell.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'reflection_models.dart';
 
@@ -168,6 +170,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final ios = isIosPlatform;
     return Container(
       decoration: BoxDecoration(
         color: CyberpunkColors.darkGray.withValues(alpha: 0.5),
@@ -179,14 +182,22 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
         ),
       ),
       child: ToolPanelShell(
-        title: 'reflection proposals',
+        // iOS body is 340pt wide: the 20-char title plus back and refresh
+        // controls overflows the shared header row, so use the short label
+        // there. Desktop keeps the full title.
+        title: ios ? 'reflection' : 'reflection proposals',
         icon: Icons.psychology,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, size: 16),
             onPressed: _loadProposals,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            constraints: ios
+                ? const BoxConstraints(
+                    minWidth: kIosTouchTarget,
+                    minHeight: kIosTouchTarget,
+                  )
+                : const BoxConstraints(),
             tooltip: 'refresh',
           ),
         ],
@@ -396,32 +407,42 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
     required Color color,
     required VoidCallback onTap,
   }) {
+    final ios = isIosPlatform;
     return Semantics(
       button: true,
       label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(2),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: CyberpunkColors.midGray.withValues(alpha: 0.3),
-            border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
-            borderRadius: BorderRadius.circular(2),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 12, color: color),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
+      child: ConstrainedBox(
+        constraints: ios
+            ? const BoxConstraints(
+                minWidth: kIosTouchTarget,
+                minHeight: kIosTouchTarget,
+              )
+            : const BoxConstraints(),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(2),
+          child: Container(
+            alignment: ios ? Alignment.center : null,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: CyberpunkColors.midGray.withValues(alpha: 0.3),
+              border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 12, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

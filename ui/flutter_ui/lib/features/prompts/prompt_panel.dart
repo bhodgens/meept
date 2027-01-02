@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import '../../widgets/tool_panel_shell.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'prompt_models.dart';
 
 /// Prompt-editor panel — lists discoverable prompt templates from the
@@ -126,7 +128,12 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
             icon: const Icon(Icons.refresh, size: 16),
             color: CyberpunkColors.orangePrimary,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            constraints: isIosPlatform
+                ? const BoxConstraints(
+                    minWidth: kIosTouchTarget,
+                    minHeight: kIosTouchTarget,
+                  )
+                : const BoxConstraints(),
             tooltip: 'reload prompts',
             onPressed: _loadPrompts,
           ),
@@ -551,10 +558,16 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
     // Renders inside the shared ToolPanelShell (title = prompt name), so the
     // detail gets the same back control and esc handler as every tool panel
     // and carries no panel-local AppBar or back button of its own.
+    // On the 340pt iOS body a long template path overflows the shared header
+    // row, so the title uses the trailing file name there; desktop keeps the
+    // full template name.
+    final title = isIosPlatform
+        ? widget.summary.name.split('/').last
+        : widget.summary.name;
     return Scaffold(
       backgroundColor: CyberpunkColors.black,
       body: ToolPanelShell(
-        title: widget.summary.name,
+        title: title,
         icon: Icons.edit_note,
         child: _isLoading
             ? Center(
@@ -710,6 +723,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
     required VoidCallback? onTap,
   }) {
     final disabled = onTap == null;
+    final ios = isIosPlatform;
     final effectiveColor = disabled ? color.withValues(alpha: 0.4) : color;
     return Semantics(
       button: true,
@@ -717,32 +731,41 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(2),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: CyberpunkColors.midGray.withValues(alpha: 0.3),
-            border: Border.all(
-              color: effectiveColor.withValues(alpha: 0.4),
-              width: 1,
-            ),
-            borderRadius: BorderRadius.circular(2),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 12, color: effectiveColor),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: effectiveColor,
-                  fontWeight: FontWeight.w600,
-                ),
+      child: ConstrainedBox(
+        constraints: ios
+            ? const BoxConstraints(
+                minWidth: kIosTouchTarget,
+                minHeight: kIosTouchTarget,
+              )
+            : const BoxConstraints(),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(2),
+          child: Container(
+            alignment: ios ? Alignment.center : null,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: CyberpunkColors.midGray.withValues(alpha: 0.3),
+              border: Border.all(
+                color: effectiveColor.withValues(alpha: 0.4),
+                width: 1,
               ),
-            ],
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 12, color: effectiveColor),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: effectiveColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

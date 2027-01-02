@@ -7,8 +7,10 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart' show SdkApiException;
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../widgets/error_banner.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../../widgets/tool_panel_shell.dart';
 
 /// Calendar panel - displays upcoming events and allows creating new ones
@@ -138,11 +140,23 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
             IconButton(
               icon: const Icon(Icons.add, size: 18),
               onPressed: _showCreateEventDialog,
+              constraints: isIosPlatform
+                  ? const BoxConstraints(
+                      minWidth: kIosTouchTarget,
+                      minHeight: kIosTouchTarget,
+                    )
+                  : null,
               tooltip: 'create event',
             ),
             IconButton(
               icon: const Icon(Icons.refresh, size: 16),
               onPressed: _loadEvents,
+              constraints: isIosPlatform
+                  ? const BoxConstraints(
+                      minWidth: kIosTouchTarget,
+                      minHeight: kIosTouchTarget,
+                    )
+                  : null,
               tooltip: 'refresh',
             ),
           ],
@@ -357,6 +371,11 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: CyberpunkColors.darkGray,
+      // On iOS keep the dialog within screen - 32pt so the phone layout has
+      // room for the stacked pickers; desktop keeps the default inset.
+      insetPadding: isIosPlatform
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 24)
+          : null,
       title: const Text('create event'),
       content: SingleChildScrollView(
         child: Column(
@@ -398,71 +417,64 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
               ),
             ),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _startDate,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 365)),
+            _PickerPair(
+              first: ElevatedButton.icon(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _startDate,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked != null) {
+                    setState(() {
+                      // Preserve the time component and duration delta.
+                      final duration = _endDate.difference(_startDate);
+                      _startDate = DateTime(
+                        picked.year,
+                        picked.month,
+                        picked.day,
+                        _startDate.hour,
+                        _startDate.minute,
                       );
-                      if (picked != null) {
-                        setState(() {
-                          // Preserve the time component and duration delta.
-                          final duration = _endDate.difference(_startDate);
-                          _startDate = DateTime(
-                            picked.year,
-                            picked.month,
-                            picked.day,
-                            _startDate.hour,
-                            _startDate.minute,
-                          );
-                          _endDate = _startDate.add(duration);
-                          _clampEndDate();
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.calendar_today),
-                    label: Text(DateFormat('yyyy-MM-dd').format(_startDate)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      final time = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay.fromDateTime(_startDate),
+                      _endDate = _startDate.add(duration);
+                      _clampEndDate();
+                    });
+                  }
+                },
+                icon: const Icon(Icons.calendar_today),
+                label: Text(DateFormat('yyyy-MM-dd').format(_startDate)),
+              ),
+              second: ElevatedButton.icon(
+                onPressed: () async {
+                  final time = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay.fromDateTime(_startDate),
+                  );
+                  if (time != null) {
+                    setState(() {
+                      final newStart = DateTime(
+                        _startDate.year,
+                        _startDate.month,
+                        _startDate.day,
+                        time.hour,
+                        time.minute,
                       );
-                      if (time != null) {
-                        setState(() {
-                          final newStart = DateTime(
-                            _startDate.year,
-                            _startDate.month,
-                            _startDate.day,
-                            time.hour,
-                            time.minute,
-                          );
-                          // Preserve positive duration; collapse to +1m if needed.
-                          final duration = _endDate.difference(_startDate);
-                          _startDate = newStart;
-                          if (duration.inMinutes < 1) {
-                            _endDate = newStart.add(const Duration(minutes: 1));
-                          } else {
-                            _endDate = newStart.add(duration);
-                          }
-                          _clampEndDate();
-                        });
+                      // Preserve positive duration; collapse to +1m if needed.
+                      final duration = _endDate.difference(_startDate);
+                      _startDate = newStart;
+                      if (duration.inMinutes < 1) {
+                        _endDate = newStart.add(const Duration(minutes: 1));
+                      } else {
+                        _endDate = newStart.add(duration);
                       }
-                    },
-                    icon: const Icon(Icons.access_time),
-                    label: Text(DateFormat('HH:mm').format(_startDate)),
-                  ),
-                ),
-              ],
+                      _clampEndDate();
+                    });
+                  }
+                },
+                icon: const Icon(Icons.access_time),
+                label: Text(DateFormat('HH:mm').format(_startDate)),
+              ),
             ),
             const SizedBox(height: 12),
             Align(
@@ -476,62 +488,55 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
               ),
             ),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _endDate.isAfter(_startDate)
-                            ? _endDate
-                            : _startDate.add(const Duration(minutes: 1)),
-                        firstDate: _startDate,
-                        lastDate: _startDate.add(const Duration(days: 365)),
+            _PickerPair(
+              first: ElevatedButton.icon(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _endDate.isAfter(_startDate)
+                        ? _endDate
+                        : _startDate.add(const Duration(minutes: 1)),
+                    firstDate: _startDate,
+                    lastDate: _startDate.add(const Duration(days: 365)),
+                  );
+                  if (picked != null) {
+                    setState(() {
+                      _endDate = DateTime(
+                        picked.year,
+                        picked.month,
+                        picked.day,
+                        _endDate.hour,
+                        _endDate.minute,
                       );
-                      if (picked != null) {
-                        setState(() {
-                          _endDate = DateTime(
-                            picked.year,
-                            picked.month,
-                            picked.day,
-                            _endDate.hour,
-                            _endDate.minute,
-                          );
-                          _clampEndDate();
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.event),
-                    label: Text(DateFormat('yyyy-MM-dd').format(_endDate)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      final time = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay.fromDateTime(_endDate),
+                      _clampEndDate();
+                    });
+                  }
+                },
+                icon: const Icon(Icons.event),
+                label: Text(DateFormat('yyyy-MM-dd').format(_endDate)),
+              ),
+              second: ElevatedButton.icon(
+                onPressed: () async {
+                  final time = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay.fromDateTime(_endDate),
+                  );
+                  if (time != null) {
+                    setState(() {
+                      _endDate = DateTime(
+                        _endDate.year,
+                        _endDate.month,
+                        _endDate.day,
+                        time.hour,
+                        time.minute,
                       );
-                      if (time != null) {
-                        setState(() {
-                          _endDate = DateTime(
-                            _endDate.year,
-                            _endDate.month,
-                            _endDate.day,
-                            time.hour,
-                            time.minute,
-                          );
-                          _clampEndDate();
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.access_time),
-                    label: Text(DateFormat('HH:mm').format(_endDate)),
-                  ),
-                ),
-              ],
+                      _clampEndDate();
+                    });
+                  }
+                },
+                icon: const Icon(Icons.access_time),
+                label: Text(DateFormat('HH:mm').format(_endDate)),
+              ),
             ),
           ],
         ),
@@ -569,5 +574,36 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
     _summaryController.dispose();
     _descriptionController.dispose();
     super.dispose();
+  }
+}
+
+/// Lays out a date button and a time button. On phone-width screens
+/// (< 600pt, where the dialog body is too narrow for both buttons side by
+/// side) the pair stacks vertically; wider (desktop) dialogs keep the
+/// side-by-side row. Uses MediaQuery rather than LayoutBuilder because
+/// AlertDialog measures its content with intrinsics, which LayoutBuilder
+/// does not support.
+class _PickerPair extends StatelessWidget {
+  final Widget first;
+  final Widget second;
+
+  const _PickerPair({required this.first, required this.second});
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [first, const SizedBox(height: 8), second],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: first),
+        const SizedBox(width: 8),
+        Expanded(child: second),
+      ],
+    );
   }
 }
