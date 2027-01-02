@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart' show Task;
 import '../../theme/colors.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import 'activity_models.dart';
 
@@ -81,9 +83,15 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 /// records. The notifier state stays unfiltered - the filter is a view
 /// concern so a plain visit (no param) keeps showing all sessions.
 class ActivityList extends ConsumerStatefulWidget {
-  const ActivityList({super.key, this.sessionFilter});
+  const ActivityList({super.key, this.sessionFilter, this.onSelect});
 
   final String? sessionFilter;
+
+  /// C2 narrow-layout hook: when set, tapping a row hands the record to the
+  /// caller (which swaps in the detail page with a back affordance) instead
+  /// of the desktop tile's jump-to-task behavior. Null keeps desktop
+  /// behavior unchanged.
+  final void Function(ActivityRecord record)? onSelect;
 
   @override
   ConsumerState<ActivityList> createState() => _ActivityListState();
@@ -184,7 +192,10 @@ class _ActivityListState extends ConsumerState<ActivityList> {
                       itemCount: visible.length,
                       itemBuilder: (context, index) {
                         final record = visible[index];
-                        return _ActivityTile(record: record);
+                        return _ActivityTile(
+                          record: record,
+                          onSelect: widget.onSelect,
+                        );
                       },
                     );
                   },
@@ -246,6 +257,7 @@ class _SortButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final touch = isIosPlatform;
     return Semantics(
       button: true,
       selected: isActive,
@@ -253,6 +265,14 @@ class _SortButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
+          // C4: 44pt hit target on iOS; desktop keeps the compact 22pt chip.
+          constraints: touch
+              ? const BoxConstraints(
+                  minWidth: kIosTouchTarget,
+                  minHeight: kIosTouchTarget,
+                )
+              : null,
+          alignment: touch ? Alignment.center : null,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: isActive
@@ -284,33 +304,39 @@ class _SortButton extends StatelessWidget {
 /// Activity tile for individual records
 class _ActivityTile extends StatelessWidget {
   final ActivityRecord record;
+  final void Function(ActivityRecord record)? onSelect;
 
-  const _ActivityTile({required this.record});
+  const _ActivityTile({required this.record, this.onSelect});
 
   @override
   Widget build(BuildContext context) {
     // 05-navigation T4: tile tap-through. A task/step record opens its
     // task detail (activeTaskProvider, the same seam the tasks list and
-    // the reply chip use) and navigates to /tasks.
+    // the reply chip use) and navigates to /tasks. C2 narrow layout: when
+    // [onSelect] is set the tap opens the caller's detail page instead.
     final taskId = record.taskId;
     final selectable = taskId != null && taskId.isNotEmpty;
+    final select = onSelect;
+    final onTap = select != null
+        ? () => select(record)
+        : selectable
+        ? () {
+            final ref = ProviderScope.containerOf(context);
+            ref.read(activeTaskProvider.notifier).state = Task(
+              id: taskId,
+              title: taskId,
+              description: '',
+              status: 'pending',
+              createdAt: record.at,
+            );
+            GoRouter.maybeOf(context)?.goNamed('tasks');
+          }
+        : null;
     return Semantics(
-      button: selectable,
+      button: onTap != null,
       label: record.summary.toLowerCase(),
       child: InkWell(
-        onTap: selectable
-            ? () {
-                final ref = ProviderScope.containerOf(context);
-                ref.read(activeTaskProvider.notifier).state = Task(
-                  id: taskId,
-                  title: taskId,
-                  description: '',
-                  status: 'pending',
-                  createdAt: record.at,
-                );
-                GoRouter.maybeOf(context)?.goNamed('tasks');
-              }
-            : null,
+        onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(

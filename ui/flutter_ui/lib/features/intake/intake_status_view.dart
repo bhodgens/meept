@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'intake_models.dart';
 import '../../theme/colors.dart';
 
@@ -86,16 +88,29 @@ class _IntakeStatusViewState extends ConsumerState<IntakeStatusView> {
         children: [
           Row(
             children: [
-              Text(
-                'intake status',
-                style: TextStyle(
-                  color: CyberpunkColors.orangePrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  'intake status',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: CyberpunkColors.orangePrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton(
+                style: isIosPlatform
+                    ? TextButton.styleFrom(
+                        // C4: 44pt touch target on iOS; desktop keeps the
+                        // compact Material button.
+                        minimumSize: const Size(
+                          kIosTouchTarget,
+                          kIosTouchTarget,
+                        ),
+                      )
+                    : null,
                 onPressed: st.isLoading
                     ? null
                     : () => ref.read(intakeStatusProvider.notifier).load(),

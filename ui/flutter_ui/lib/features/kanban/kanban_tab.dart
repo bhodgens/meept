@@ -28,11 +28,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../models/api_models.dart' show Project;
 import '../../providers/providers.dart' show projectsListProvider;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'board_view.dart';
 import 'card_detail_sheet.dart';
 import 'kanban_models.dart';
@@ -387,7 +389,13 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
                 iconSize: 16,
                 color: CyberpunkColors.active.textMuted,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                // C4: 44pt touch target on iOS; desktop keeps 28x28.
+                constraints: isIosPlatform
+                    ? const BoxConstraints(
+                        minWidth: kIosTouchTarget,
+                        minHeight: kIosTouchTarget,
+                      )
+                    : const BoxConstraints(minWidth: 28, minHeight: 28),
                 onPressed: _loading ? null : _refresh,
                 icon: _loading
                     ? const SizedBox(
