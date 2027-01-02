@@ -116,16 +116,25 @@ func (p *PairingService) SetCertFingerprintFn(fn func() string) {
 	p.certFingerprintFn = fn
 }
 
-// allowPairingRequest reports whether the caller may use the pairing routes:
-// loopback always, non-loopback only when remote pairing is enabled.
-func (p *PairingService) allowPairingRequest(r *http.Request) bool {
+// pairingRequestAllowed is the shared pairing-plane predicate: loopback peers
+// are always admitted; a non-loopback peer is admitted only when the operator
+// enabled transport.http.allow_remote_pairing. It gates both the first-run
+// /api/v1/pair/* handshake and the multi-user /api/v1/setup/pair/* device
+// pairing routes. No forwarded header is consulted (RemoteAddr only).
+func pairingRequestAllowed(r *http.Request, allowRemotePairing bool) bool {
 	if isLoopbackRequest(r) {
 		return true
 	}
+	return allowRemotePairing
+}
+
+// allowPairingRequest reports whether the caller may use the pairing routes:
+// loopback always, non-loopback only when remote pairing is enabled.
+func (p *PairingService) allowPairingRequest(r *http.Request) bool {
 	p.mu.Lock()
 	allow := p.allowRemotePairing
 	p.mu.Unlock()
-	return allow
+	return pairingRequestAllowed(r, allow)
 }
 
 // certFingerprint returns the configured certificate SHA-256 (lowercase hex).

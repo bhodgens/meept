@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-30",
+  "generated": "2027-01-01",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -756,6 +756,7 @@
       "harden-durability",
       "naive-user-chat",
       "plan-critic",
+      "remote-config",
       "security-tls",
       "session-teardown",
       "task-queue",
@@ -1154,8 +1155,8 @@
     ],
     "internal/daemon/components_boot_session.go": [
       "harden-durability",
-      "tool-idempotency",
-      "session-collections"
+      "session-collections",
+      "tool-idempotency"
     ],
     "config/models.json5": [
       "naive-user-chat"
@@ -1316,7 +1317,9 @@
         "remote-config-01 flag off: non-loopback authenticated GET/POST /api/v1/config/main and POST /api/v1/themes -> 403; loopback unchanged (200, .bak, JSON5 400)",
         "remote-config-02 allow_remote_pairing+allow_remote_config: non-loopback pair/exchange with console code + cert_sha256 pin, then GET/POST config/main and POST themes -> 200; bad JSON5 400; .bak written",
         "remote-config-03 fail closed: allow_remote_config with auth disabled -> remote 403; unpaired remote client -> 401 and cannot pair off-host while allow_remote_pairing is off",
-        "remote-config-04 docs wording pin: main_config_handlers.go comment and docs/reference/http-api.md rows state allow_remote_config alongside loopback"
+        "remote-config-04 docs wording pin: main_config_handlers.go comment and docs/reference/http-api.md rows state allow_remote_config alongside loopback",
+        "remote-config-05 multi-user (auth store) off-host pairing flag on: remote admin mints setup/pair/code, remote unauthenticated exchange mints a device key with cert_sha256 + instance fingerprint pinned to live TLS leaf, code single-use, device key authenticates off-host, remote admin lists and revokes the device",
+        "remote-config-06 multi-user pairing flag off fails closed: remote admin pair/code and remote pair/exchange -> 403 setup.local_only, remote pair/status -> 401, loopback mint+exchange unchanged"
       ]
     },
     {
@@ -1981,7 +1984,6 @@
       "dir": "e2e/suites/session-storage",
       "status": "implemented"
     },
-
     {
       "name": "session-collections",
       "dir": "e2e/suites/session-collections",
@@ -2706,6 +2708,29 @@
       "title": "docs wording pin: main_config_handlers.go comment and http-api reference rows describe allow_remote_config alongside the loopback rule",
       "paths": [
         "internal/comm/http/",
+        "e2e/suites/remote-config"
+      ]
+    },
+    {
+      "id": "remote-config-05",
+      "suite": "remote-config",
+      "diff": "M",
+      "title": "multi-user (auth store) off-host pairing with allow_remote_pairing=true: remote admin mints setup pair code, remote unauthenticated exchange mints a device key with cert_sha256 + instance tls_fingerprint pinned to the live TLS leaf, code is single-use, the device key authenticates off-host (allow_remote_config), and the remote admin lists and revokes the device",
+      "paths": [
+        "internal/comm/http/setup_pairing.go",
+        "internal/comm/http/pairing.go",
+        "internal/daemon/daemon.go",
+        "e2e/suites/remote-config"
+      ]
+    },
+    {
+      "id": "remote-config-06",
+      "suite": "remote-config",
+      "diff": "S",
+      "title": "multi-user pairing fails closed with allow_remote_pairing off: remote admin pair/code and remote pair/exchange -> 403 setup.local_only, remote legacy pair/status -> 401, loopback mint+exchange unchanged",
+      "paths": [
+        "internal/comm/http/setup_pairing.go",
+        "internal/comm/http/pairing.go",
         "e2e/suites/remote-config"
       ]
     },
@@ -9113,7 +9138,7 @@
       "id": "gui-collections-01",
       "suite": "gui-flows",
       "diff": "L",
-      "title": "C5 Flutter collections lane: session-lane-collections switch renders collections-lane rows with derived `hot · never archived` text, collection-policy-row chips + settings link, no per-collection retention controls, picking a collection filters the feed, collection chips on member rows, and the + new-collection dialog (searchable picker, N selected footer, create POST, no automations tab)",
+      "title": "C5 Flutter collections lane: session-lane-collections switch renders collections-lane rows with derived `hot \u00b7 never archived` text, collection-policy-row chips + settings link, no per-collection retention controls, picking a collection filters the feed, collection chips on member rows, and the + new-collection dialog (searchable picker, N selected footer, create POST, no automations tab)",
       "paths": [
         "ui/flutter_ui/lib/",
         "ui/flutter_ui/test/"

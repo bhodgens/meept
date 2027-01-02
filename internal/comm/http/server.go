@@ -82,6 +82,7 @@ type ServerConfig struct {
 	RateLimitBurst          int                   // Per-identity burst size; 0 = default 200
 	TrustXForwardedFor      bool                  // When true, key the IP rate limiter on X-Forwarded-For/X-Real-IP (only behind a trusted proxy); default false keys on RemoteAddr. Loopback callers are exempt from the limiter either way.
 	AuthStore               AuthStore             // Multi-user auth store; nil = legacy single-key mode
+	AllowRemotePairing      bool                  // Opt-in: admit non-loopback pairing requests on the shared pairing predicate (transport.http.allow_remote_pairing). Applies to the first-run /api/v1/pair/* handshake and the multi-user /api/v1/setup/pair/* device pairing routes. Default false keeps the loopback-only gate.
 	AllowRemoteConfig       bool                  // Opt-in: admit non-loopback admin-config requests that carry a validated credential context (transport.http.allow_remote_config). Default false keeps the loopback-only gate.
 }
 

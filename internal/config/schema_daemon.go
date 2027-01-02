@@ -258,12 +258,15 @@ type HTTPTransportConfig struct {
 	// rewrites those headers; default false keys on RemoteAddr so a remote
 	// client cannot rotate limiter buckets by spoofing XFF.
 	TrustXForwardedFor bool `json:"trust_xff"        toml:"trust_xff"`
-	// AllowRemotePairing opts non-loopback callers into the first-run
-	// pairing routes (/api/v1/pair/status, /api/v1/pair/exchange). Default
-	// false keeps the historical loopback-only gate; when true a phone on
-	// the LAN may pair using the one-time code printed on the daemon console
-	// and receives cert_sha256 to pin the server certificate. Only enable
-	// when deliberately pairing an off-host client.
+	// AllowRemotePairing opts non-loopback callers into the pairing routes:
+	// the first-run /api/v1/pair/status + /api/v1/pair/exchange handshake and
+	// the /api/v1/setup/pair/code + /api/v1/setup/pair/exchange device pairing
+	// routes used by multi-user (auth store) installs. Default false keeps the
+	// historical loopback-only gate; when true a phone on the LAN may pair
+	// using the one-time pairing code and receives cert_sha256 to pin the
+	// server certificate (multi-user exchange mints a revocable device key in
+	// the auth store). Both surfaces share the same allow-request predicate.
+	// Only enable when deliberately pairing an off-host client.
 	AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"`
 	// AllowRemoteConfig opts non-loopback callers that carry a validated
 	// credential context (an API key accepted by the auth middleware) into the

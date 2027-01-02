@@ -244,8 +244,8 @@ and mutations go through `auditSetup`.
 | GET | `/api/v1/setup/credentials/{provider}` | both | `{provider, present, last4, source}` - never the key |
 | PUT | `/api/v1/setup/credentials/{provider}` | both | body `{"api_key": "..."}` -> same shape; write-only |
 | DELETE | `/api/v1/setup/credentials/{provider}` | both | remove the stored credential (204) |
-| POST | `/api/v1/setup/pair/code` | local only | mint a one-time pairing code -> `{code, expires_at, tls_fingerprint, url}` |
-| POST | `/api/v1/setup/pair/exchange` | local only (loopback, unauthenticated, rate limited) | body `{code, device_name}` -> `{api_key, device_id, instance}` |
+| POST | `/api/v1/setup/pair/code` | local plane (remote only when `transport.http.allow_remote_pairing` is on) | mint a one-time pairing code -> `{code, expires_at, tls_fingerprint, url}` |
+| POST | `/api/v1/setup/pair/exchange` | loopback (non-loopback only when `transport.http.allow_remote_pairing` is on; unauthenticated, rate limited) | body `{code, device_name}` -> `{api_key, device_id, cert_sha256, instance}` |
 | GET | `/api/v1/setup/devices` | both | device roster `{devices: [{id, name, created_at}], revocation_supported}` |
 | DELETE | `/api/v1/setup/devices/{id}` | both | revoke a paired device (204) |
 
@@ -269,17 +269,25 @@ Pairing and device rules:
 - **Pairing code**: 8 characters from 5 random bytes (unpadded base32, 40
   bits), 5 minute TTL, single use, compared in constant time. Minting on the
   remote plane is refused with `403 setup.local_only` (audited as
-  `pair.mint` denied `remote_plane`). A re-mint replaces any outstanding code.
-  The code is returned once to the authenticated caller and is never logged,
-  audited, or placed in a URL.
+  `pair.mint` denied `remote_plane`) unless `transport.http.allow_remote_pairing`
+  is true; that flag is the off-host pairing path for multi-user
+  (`AuthStore != nil`) installs, where the legacy `/api/v1/pair/*` dev-key
+  handshake stays unwired. A re-mint replaces any outstanding code. The code
+  is returned once to the authenticated caller and is never logged, audited,
+  or placed in a URL.
 - **Exchange**: `POST /api/v1/setup/pair/exchange` is the only unauthenticated
-  setup route. It requires a loopback peer (`isLoopbackRequest`; non-loopback
-  gets `403 setup.local_only`) and is rate limited per peer address through
-  the server's token-bucket limiter (10 requests/minute, burst 5 -> 429).
-  Wrong, expired, consumed, and missing codes all return the same
-  `403 setup.pair_invalid` body (no oracle; wrong codes leave the outstanding
-  code intact). Input is normalized (uppercase, dashes/whitespace stripped).
-  `device_name` defaults to `device` and is capped at 128 bytes.
+  setup route. Both setup pairing routes share the `pairingRequestAllowed`
+  predicate with `/api/v1/pair/*`: loopback peers are always admitted, and a
+  non-loopback peer gets `403 setup.local_only` unless
+  `transport.http.allow_remote_pairing` is enabled (default false, fail
+  closed). The exchange is rate limited per peer address through the server's
+  token-bucket limiter (10 requests/minute, burst 5 -> 429). Wrong, expired,
+  consumed, and missing codes all return the same `403 setup.pair_invalid`
+  body (no oracle; wrong codes leave the outstanding code intact). Input is
+  normalized (uppercase, dashes/whitespace stripped). `device_name` defaults
+  to `device` and is capped at 128 bytes. The response carries `cert_sha256`
+  (lowercase hex SHA-256 of the server certificate DER) beside `instance` so
+  an off-host client can pin the certificate before storing the key.
 - **Device keys**: with multi-user auth storage configured, exchange creates
   the dedicated `devices` user if missing and mints a human-role key labelled
   with `device_name`, returning the raw key exactly once. `device_id` is that

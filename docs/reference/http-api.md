@@ -26,8 +26,13 @@ curl -H "Authorization: Bearer YOUR_API_KEY" http://localhost:8081/api/v1/chat
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/pair/status` | Report whether pairing is armed (loopback only) |
-| POST | `/api/v1/pair/exchange` | Exchange the single-use console-printed code for the dev key (one time) |
+| GET | `/api/v1/pair/status` | Report whether pairing is armed (loopback, or remote when `transport.http.allow_remote_pairing` is on) |
+| POST | `/api/v1/pair/exchange` | Exchange the single-use console-printed code for the dev key (one time; same loopback/`allow_remote_pairing` gate, returns `cert_sha256`) |
+
+Multi-user (`AuthStore != nil`) installs keep `/api/v1/pair/*` unwired; their
+pairing surface is `/api/v1/setup/pair/code` + `/api/v1/setup/pair/exchange`
+(device keys minted in the auth store), which shares the same
+`transport.http.allow_remote_pairing` allow-request predicate.
 
 ## Endpoints
 

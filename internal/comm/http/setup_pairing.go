@@ -2,22 +2,28 @@
 // device roster (setup-onboarding leaf 03).
 //
 // Routes:
-//   - POST   /api/v1/setup/pair/code      (RequireSetupAdmin AND local plane)
+//   - POST   /api/v1/setup/pair/code      (RequireSetupAdmin; local plane, or
+//     the remote plane when transport.http.allow_remote_pairing is enabled)
 //     -> {code, expires_at, tls_fingerprint, url}
-//   - POST   /api/v1/setup/pair/exchange  (unauthenticated, LOOPBACK-ONLY,
+//   - POST   /api/v1/setup/pair/exchange  (unauthenticated; loopback, or
+//     non-loopback when transport.http.allow_remote_pairing is enabled;
 //     rate limited) body {code, device_name}
-//     -> {api_key, device_id, instance: {id, url, tls_fingerprint}}
+//     -> {api_key, device_id, cert_sha256, instance: {id, url, tls_fingerprint}}
 //   - GET    /api/v1/setup/devices        (RequireSetupAdmin)
 //     -> {devices: [{id, name, created_at}]}
 //   - DELETE /api/v1/setup/devices/{id}   (RequireSetupAdmin) -> 204
 //
 // Pairing code: 8 chars from crypto/rand (5 random bytes, unpadded base32 =
 // 40 bits), 5 minute TTL, single use, compared in constant time, never
-// logged and never placed in an audit payload. The exchange route reuses the
-// existing pairing.go loopback guard (isLoopbackRequest) and the repository
-// token-bucket rate limiter (rateLimiter) keyed by the peer address — applied
-// inside the handler because the generic middleware exempts loopback callers
-// and the exchange IS loopback-only.
+// logged and never placed in an audit payload. Both routes share the
+// pairing.go allow-request predicate (pairingRequestAllowed): loopback peers
+// are always admitted, non-loopback peers only when
+// transport.http.allow_remote_pairing is enabled — this is the off-host
+// pairing path for multi-user (AuthStore != nil) installs, where the legacy
+// /api/v1/pair/* dev-key handshake stays unwired. The exchange route also
+// enforces the repository token-bucket rate limiter (rateLimiter) keyed by
+// the peer address — applied inside the handler because the generic
+// middleware exempts loopback callers.
 //
 // Device keys: when the multi-user auth store is configured, the exchange
 // mints a human-role key (Label = device_name) under a dedicated "devices"
@@ -281,16 +287,31 @@ func (s *Server) setupInstanceInfo(r *http.Request) map[string]any {
 	}
 }
 
+// allowOffHostPairing reports whether r may use the off-host device pairing
+// surface (POST /api/v1/setup/pair/code and POST /api/v1/setup/pair/exchange):
+// loopback always; non-loopback only when transport.http.allow_remote_pairing
+// is enabled. It shares pairing.go's pairingRequestAllowed predicate with the
+// legacy /api/v1/pair/* handshake so both surfaces fail closed identically.
+func (s *Server) allowOffHostPairing(r *http.Request) bool {
+	if s == nil || r == nil {
+		return false
+	}
+	return pairingRequestAllowed(r, s.config.AllowRemotePairing)
+}
+
 // handleSetupPairCode handles POST /api/v1/setup/pair/code. Requires an
-// admin identity AND the local plane; remote callers get 403
-// setup.local_only. The code is returned to the authenticated caller once
-// (it is the delivery channel) and never logged or audited.
+// admin identity; remote callers get 403 setup.local_only unless
+// transport.http.allow_remote_pairing is enabled. The code is returned to the
+// authenticated caller once (it is the delivery channel) and never logged or
+// audited.
 func (s *Server) handleSetupPairCode(w http.ResponseWriter, r *http.Request) {
 	admin, ok := s.RequireSetupAdmin(w, r)
 	if !ok {
 		return
 	}
-	if admin.Plane != PlaneLocal {
+	// Local plane (loopback or unix socket) is always admitted; the remote
+	// plane only through the shared pairing allow-request predicate.
+	if admin.Plane != PlaneLocal && !s.allowOffHostPairing(r) {
 		s.auditSetup(r.Context(), admin, "pair.mint", "pair", map[string]any{
 			"ok":     false,
 			"denied": "remote_plane",
@@ -318,12 +339,14 @@ func (s *Server) handleSetupPairCode(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSetupPairExchange handles POST /api/v1/setup/pair/exchange. It is
-// the ONLY unauthenticated setup route: loopback-only + rate limited, body
+// the ONLY unauthenticated setup route: loopback-only unless
+// transport.http.allow_remote_pairing is enabled, and rate limited, body
 // {code, device_name}. Wrong/expired/consumed codes all answer 403 with the
-// same body. On success it returns a raw API key exactly once.
+// same body. On success it returns a raw API key exactly once plus
+// cert_sha256 (lowercase hex SHA-256 of the server cert DER) for pinning.
 func (s *Server) handleSetupPairExchange(w http.ResponseWriter, r *http.Request) {
 	pairAdmin := SetupAdmin{Subject: "pairing", Plane: PlaneLocal, Role: "pairing"}
-	if !isLoopbackRequest(r) {
+	if !s.allowOffHostPairing(r) {
 		s.auditSetup(r.Context(), pairAdmin, "pair.exchange", "pair", map[string]any{
 			"ok":     false,
 			"denied": "non_loopback",
@@ -393,6 +416,7 @@ func (s *Server) handleSetupPairExchange(w http.ResponseWriter, r *http.Request)
 		s.writeJSON(w, http.StatusOK, map[string]any{
 			"api_key":              devKey,
 			"device_id":            "dev",
+			"cert_sha256":          s.setupTLSFingerprint(),
 			"instance":             s.setupInstanceInfo(r),
 			"revocation_supported": false,
 		})
@@ -422,9 +446,10 @@ func (s *Server) handleSetupPairExchange(w http.ResponseWriter, r *http.Request)
 		"name":      deviceName,
 	})
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"api_key":   rawKey,
-		"device_id": deviceID,
-		"instance":  s.setupInstanceInfo(r),
+		"api_key":     rawKey,
+		"device_id":   deviceID,
+		"cert_sha256": s.setupTLSFingerprint(),
+		"instance":    s.setupInstanceInfo(r),
 	})
 }
 

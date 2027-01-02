@@ -27,8 +27,8 @@ Out of scope for this tree: APNs push (wave 4, owner-gated on Apple .p8/team id)
 
 | Branch | Status | Notes |
 |--------|--------|-------|
-| 03-screens | IN_PROGRESS | gate 00T + wave B (01-06) committed; wave C (07-11) next |
-| 04-offhost | IN_PROGRESS | gate 00T + 01,02 committed; 03-multiuser-pairing next |
+| 03-screens | REVIEWED | gate 00T + 11 leaves committed; ios suite 121/121 green; integration gate pending |
+| 04-offhost | REVIEWED | gate 00T + 01-03 committed; go unit/e2e/graphs/docs green; integration gate pending |
 
 ## Integration test plan (this tree)
 

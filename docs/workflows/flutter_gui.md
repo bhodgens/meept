@@ -742,8 +742,10 @@ lands the tree is clean and both gates stay green.
 - **Unsigned gate:** `cd ui/flutter_ui && flutter build ios --no-codesign`
   (verified: `Xcode build done`, `Runner.app` built, ~2-3 min after the first pod install).
 - **Off-host pairing (daemon):** `transport.http.allow_remote_pairing` (default
-  false) opts non-loopback clients into `/api/v1/pair/*`; pairing responses carry
-  `cert_sha256` (lowercase hex SHA-256 of the server cert DER) for client pinning.
+  false) opts non-loopback clients into `/api/v1/pair/*` and the multi-user
+  `/api/v1/setup/pair/*` device pairing routes (shared allow-request
+  predicate, fail closed when off); pairing responses carry `cert_sha256`
+  (lowercase hex SHA-256 of the server cert DER) for client pinning.
 - **Off-host config (daemon):** `transport.http.allow_remote_config` (default
   false) opts authenticated non-loopback clients (validated bearer key or
   multi-user identity) into `GET`/`POST /api/v1/config/main` and

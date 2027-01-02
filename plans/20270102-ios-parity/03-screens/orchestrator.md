@@ -13,11 +13,11 @@ Parent: ../master.md. Contracts C1-C6.
 | 04-tasks | REVIEWED | 1 | tasks gate 5/5; tasks tests 30/30 |
 | 05-agents | REVIEWED | 1 | agents gate 5/5; agents tests 38/38 |
 | 06-overwatch | REVIEWED | 1 | overwatch gate 8/8; overwatch tests 95+ |
-| 07-queue-automations | PENDING | 0 | queue_*.dart, automations_*.dart |
-| 08-tools-hub | PENDING | 0 | tools_hub.dart |
-| 09-voice | PENDING | 0 | voice_page.dart |
-| 10-small-panels | PENDING | 0 | reflection/prompt/calendar/metrics/users panels |
-| 11-activity-intake-kanban | PENDING | 0 | activity_*.dart, intake_*.dart, kanban_tab.dart, kanban/board_view.dart |
+| 07-queue-automations | REVIEWED | 1 | queue 5/5, automation 5/5; queue+automations 38/38; surface_kit pill chip follow-up |
+| 08-tools-hub | REVIEWED | 1 | tools hub panel 2/2; nonrail 28/28; qa/e2e 119+ |
+| 09-voice | REVIEWED | 1 | voice panel 2/2; voice tests 23/23 |
+| 10-small-panels | REVIEWED | 1 | 10 panel cases; existing panels 56/56 |
+| 11-activity-intake-kanban | REVIEWED | 1 | activity/intake/kanban 6/6; activity+intake+kanban 83/83 |
 
 ## Waves
 
@@ -25,6 +25,10 @@ Parent: ../master.md. Contracts C1-C6.
 - Wave B (file-disjoint, parallel): 01, 02, 03, 04, 05, 06.
 - Wave C (file-disjoint, parallel): 07, 08, 09, 10, 11 (07/08 reuse 01's pattern; 09/10/11 gate tests depend on 02's route chrome).
 - Integration gate: flutter analyze, full flutter test, flutter build ios --no-codesign, go test unchanged suites.
+
+## Wave C progress (dated 2027-01-02)
+
+Leaves 07-11 committed. Combined verify: flutter analyze 0; test/features/ios 121/121 ALL GREEN (waves-2 36 + wave-3 gate 85); features suites 675/675. Branch 03-screens leaves all committed; integration gate next.
 
 ## Wave B progress (dated 2027-01-02)
 

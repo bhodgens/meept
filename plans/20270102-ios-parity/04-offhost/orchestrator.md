@@ -9,7 +9,11 @@ Parent: ../master.md. Contract C7.
 | 00T-offhost-gate | TESTS_VALIDATED | 1 | suite compiles; 02 + 04 RED, 01 + 03 green baselines |
 | 01-offhost-config-gate | REVIEWED | 1 | http/config ok; remote-config e2e 23.9s ok; graphs+docs check 0 |
 | 02-flutter-offhost-copy | REVIEWED | 1 | settings+users 403 hint tests 17/17; settings_qa 35/35 |
-| 03-multiuser-pairing | PENDING | 0 | off-host pairing when AuthStore != nil |
+| 03-multiuser-pairing | REVIEWED | 1 | unit+e2e remote-config 05/06 green; graphs/docs/build 0 |
+
+## Wave C progress (dated 2027-01-02)
+
+03-multiuser-pairing committed: shared pairingRequestAllowed predicate; setup/pair/code+exchange remote gate under allow_remote_pairing (setup pair surface is the multi-user equivalent; legacy /api/v1/pair/* stays single-user only); exchange adds top-level cert_sha256; daemon wiring + one startup warning; revoke drops pairing state (pinned); e2e remote-config-05/06 + unit pairing_gate_remote_test.go; docs + graphs + llms-readme regenerated. Branch 04-offhost leaves all committed.
 
 ## Gate pins (dated 2027-01-02; frozen gate file)
 

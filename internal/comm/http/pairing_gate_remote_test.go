@@ -23,13 +23,19 @@ package http
 // is silently skipped on darwin/linux and the gate would never run.
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/bhodgens/meept/internal/auth"
 )
 
 const (
@@ -287,5 +293,277 @@ func TestPairingLoopbackAlwaysAllowedWhenFlagOn(t *testing.T) {
 		pairingGateExchangeBody(code))
 	if w.Code != http.StatusOK {
 		t.Fatalf("loopback exchange with flag: code = %d body %s, want 200", w.Code, w.Body)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Off-host device pairing for multi-user installs (04-offhost/03).
+//
+// The setup pairing routes (POST /api/v1/setup/pair/code and
+// POST /api/v1/setup/pair/exchange) are the multi-user (AuthStore != nil)
+// pairing surface. They share the pairingRequestAllowed predicate with the
+// legacy /api/v1/pair/* handshake: loopback always, remote only when
+// transport.http.allow_remote_pairing is enabled.
+// ---------------------------------------------------------------------------
+
+// setupPairTestServer builds a Server backed by a seeded multi-user auth
+// store (admin user + admin human identity) and registers the setup REST
+// routes on a fresh mux.
+func setupPairTestServer(t *testing.T, allowRemote bool) (*Server, *http.ServeMux, *auth.Store, *auth.User) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	store, err := auth.NewStore(filepath.Join(home, "users.json5"))
+	if err != nil {
+		t.Fatalf("setup-pair: NewStore: %v", err)
+	}
+	admin, err := store.AddUser("admin")
+	if err != nil {
+		t.Fatalf("setup-pair: AddUser: %v", err)
+	}
+	s := NewServer(ServerConfig{
+		RequireAuth:        true,
+		AuthStore:          store,
+		AllowRemotePairing: allowRemote,
+	}, &ConfigService{}, nil, nil, nil, discardLogger())
+	if s == nil {
+		t.Fatal("setup-pair: NewServer returned nil")
+	}
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+	return s, mux, store, admin
+}
+
+// setupPairRequest drives one request through mux. role "" sends no identity
+// (unauthenticated); otherwise a *auth.Identity with that role is attached,
+// matching what the multi-user auth middleware does.
+func setupPairRequest(t *testing.T, mux *http.ServeMux, method, path, remoteAddr, role string, payload any) *httptest.ResponseRecorder {
+	t.Helper()
+	var rdr io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("setup-pair: marshal body: %v", err)
+		}
+		rdr = bytes.NewReader(raw)
+	}
+	req := httptest.NewRequest(method, path, rdr)
+	req.RemoteAddr = remoteAddr
+	if role != "" {
+		ctx := context.WithValue(req.Context(), ctxIdentityKey{}, &auth.Identity{ //nolint:staticcheck // keyed by unexported type per project convention
+			UserID:   "user-admin",
+			UserName: "admin",
+			Role:     role,
+		})
+		req = req.WithContext(ctx)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	return w
+}
+
+func setupPairErrorCode(t *testing.T, body *bytes.Buffer) string {
+	t.Helper()
+	var got struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(body.Bytes(), &got); err != nil {
+		t.Fatalf("setup-pair: decode error body: %v (%s)", err, body.String())
+	}
+	return got.Code
+}
+
+func setupPairMintCode(t *testing.T, mux *http.ServeMux, remoteAddr string) string {
+	t.Helper()
+	w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", remoteAddr, auth.KeyRoleHuman, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("setup-pair: POST pair/code = %d (%s), want 200", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("setup-pair: decode pair/code: %v (%s)", err, w.Body.String())
+	}
+	if resp.Code == "" {
+		t.Fatalf("setup-pair: pair/code returned empty code (%s)", w.Body.String())
+	}
+	return resp.Code
+}
+
+func TestSetupPairRemoteGateMatrix(t *testing.T) {
+	const loopbackAddr = "127.0.0.1:41111"
+
+	t.Run("flag off fails closed and keeps loopback", func(t *testing.T) {
+		_, mux, _, _ := setupPairTestServer(t, false)
+
+		// Loopback admin mints a code (loopback unchanged with the flag off).
+		code := setupPairMintCode(t, mux, loopbackAddr)
+
+		// Remote no identity -> 401; remote api-role -> 403 setup.forbidden;
+		// remote human admin -> 403 setup.local_only.
+		w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", pairingGateRemoteAddr, "", nil)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("remote pair/code without identity = %d (%s), want 401", w.Code, w.Body.String())
+		}
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", pairingGateRemoteAddr, auth.KeyRoleAPI, nil)
+		if w.Code != http.StatusForbidden || setupPairErrorCode(t, w.Body) != SetupCodeForbidden {
+			t.Errorf("remote pair/code as api role = %d (%s), want 403 %s", w.Code, w.Body.String(), SetupCodeForbidden)
+		}
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", pairingGateRemoteAddr, auth.KeyRoleHuman, nil)
+		if w.Code != http.StatusForbidden || setupPairErrorCode(t, w.Body) != SetupCodeLocalOnly {
+			t.Errorf("remote pair/code with flag off = %d (%s), want 403 %s", w.Code, w.Body.String(), SetupCodeLocalOnly)
+		}
+
+		// Remote exchange with the loopback-minted code -> 403 setup.local_only
+		// and the code is NOT consumed (loopback exchange still succeeds).
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", pairingGateRemoteAddr, "",
+			map[string]any{"code": code, "device_name": "e2e-remote"})
+		if w.Code != http.StatusForbidden || setupPairErrorCode(t, w.Body) != SetupCodeLocalOnly {
+			t.Fatalf("remote pair/exchange with flag off = %d (%s), want 403 %s", w.Code, w.Body.String(), SetupCodeLocalOnly)
+		}
+		if strings.Contains(w.Body.String(), "api_key") {
+			t.Errorf("remote refusal leaked api_key: %s", w.Body.String())
+		}
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", loopbackAddr, "",
+			map[string]any{"code": code, "device_name": "e2e-loopback"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("loopback pair/exchange after refused remote attempt = %d (%s), want 200 (code must survive a 403)", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("flag on admits remote admin mint and remote exchange", func(t *testing.T) {
+		_, mux, _, _ := setupPairTestServer(t, true)
+
+		// Admin identity is still required off-host: no identity -> 401,
+		// api-role -> 403, human -> 200.
+		w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", pairingGateRemoteAddr, "", nil)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("remote pair/code without identity (flag on) = %d (%s), want 401", w.Code, w.Body.String())
+		}
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/code", pairingGateRemoteAddr, auth.KeyRoleAPI, nil)
+		if w.Code != http.StatusForbidden || setupPairErrorCode(t, w.Body) != SetupCodeForbidden {
+			t.Errorf("remote pair/code as api role (flag on) = %d (%s), want 403 %s", w.Code, w.Body.String(), SetupCodeForbidden)
+		}
+		code := setupPairMintCode(t, mux, pairingGateRemoteAddr)
+
+		// Remote unauthenticated exchange succeeds with cert_sha256 + instance.
+		w = setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", pairingGateRemoteAddr, "",
+			map[string]any{"code": code, "device_name": "e2e-remote-laptop"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("remote pair/exchange (flag on) = %d (%s), want 200", w.Code, w.Body.String())
+		}
+		var ex map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &ex); err != nil {
+			t.Fatalf("setup-pair: decode exchange: %v (%s)", err, w.Body.String())
+		}
+		if key, _ := ex["api_key"].(string); key == "" {
+			t.Errorf("remote exchange returned no api_key (%s)", w.Body.String())
+		}
+		if id, _ := ex["device_id"].(string); id == "" {
+			t.Errorf("remote exchange returned no device_id (%s)", w.Body.String())
+		}
+		if _, ok := ex["cert_sha256"].(string); !ok {
+			t.Errorf("remote exchange response missing cert_sha256 string (%s)", w.Body.String())
+		}
+		inst, ok := ex["instance"].(map[string]any)
+		if !ok {
+			t.Errorf("remote exchange response missing instance object (%s)", w.Body.String())
+		} else if _, ok := inst["tls_fingerprint"].(string); !ok {
+			t.Errorf("remote exchange instance missing tls_fingerprint (%s)", w.Body.String())
+		}
+
+		// Single use: replay and wrong code share one uniform refusal.
+		reuse := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", pairingGateRemoteAddr, "",
+			map[string]any{"code": code})
+		if reuse.Code != http.StatusForbidden || setupPairErrorCode(t, reuse.Body) != SetupCodePairInvalid {
+			t.Fatalf("reused remote pair code = %d (%s), want 403 %s", reuse.Code, reuse.Body.String(), SetupCodePairInvalid)
+		}
+		wrong := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", pairingGateRemoteAddr, "",
+			map[string]any{"code": "deadbeef"})
+		if wrong.Code != http.StatusForbidden || setupPairErrorCode(t, wrong.Body) != SetupCodePairInvalid {
+			t.Fatalf("wrong remote pair code = %d (%s), want 403 %s", wrong.Code, wrong.Body.String(), SetupCodePairInvalid)
+		}
+		if reuse.Body.String() != wrong.Body.String() {
+			t.Errorf("reused vs wrong code refusal diverged (state oracle): %s vs %s", reuse.Body.String(), wrong.Body.String())
+		}
+	})
+}
+
+func TestSetupPairRevokeDropsPairingState(t *testing.T) {
+	const loopbackAddr = "127.0.0.1:42222"
+	s, mux, store, _ := setupPairTestServer(t, true)
+	code := setupPairMintCode(t, mux, pairingGateRemoteAddr)
+
+	w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", pairingGateRemoteAddr, "",
+		map[string]any{"code": code, "device_name": "revoke-me"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("setup-pair: remote exchange = %d (%s), want 200", w.Code, w.Body.String())
+	}
+	var ex struct {
+		APIKey   string `json:"api_key"`
+		DeviceID string `json:"device_id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &ex); err != nil {
+		t.Fatalf("setup-pair: decode exchange: %v (%s)", err, w.Body.String())
+	}
+	if ex.APIKey == "" || ex.DeviceID == "" {
+		t.Fatalf("setup-pair: exchange missing api_key/device_id (%s)", w.Body.String())
+	}
+
+	svc := s.setupPairing()
+	if svc.deviceCreatedAt(ex.DeviceID).IsZero() {
+		t.Fatalf("setup-pair: created_at state not recorded for device %q", ex.DeviceID)
+	}
+	if _, err := store.Validate(ex.APIKey, time.Now()); err != nil {
+		t.Fatalf("setup-pair: freshly minted device key rejected: %v", err)
+	}
+
+	// Roster lists the device.
+	roster := setupPairRequest(t, mux, http.MethodGet, "/api/v1/setup/devices", loopbackAddr, auth.KeyRoleHuman, nil)
+	if roster.Code != http.StatusOK || !strings.Contains(roster.Body.String(), ex.DeviceID) {
+		t.Fatalf("setup-pair: GET devices = %d (%s), want 200 containing %s", roster.Code, roster.Body.String(), ex.DeviceID)
+	}
+
+	// Revoke off-host with the admin identity.
+	revoke := setupPairRequest(t, mux, http.MethodDelete, "/api/v1/setup/devices/"+ex.DeviceID, pairingGateRemoteAddr, auth.KeyRoleHuman, nil)
+	if revoke.Code != http.StatusNoContent {
+		t.Fatalf("setup-pair: remote DELETE device = %d (%s), want 204", revoke.Code, revoke.Body.String())
+	}
+	// Associated in-memory pairing state is dropped, the key no longer
+	// validates, and the roster no longer lists it.
+	if ts := svc.deviceCreatedAt(ex.DeviceID); !ts.IsZero() {
+		t.Errorf("setup-pair: revoke left pairing state for %q: %v", ex.DeviceID, ts)
+	}
+	if _, err := store.Validate(ex.APIKey, time.Now()); err == nil {
+		t.Errorf("setup-pair: revoked device key still validates")
+	}
+	roster = setupPairRequest(t, mux, http.MethodGet, "/api/v1/setup/devices", loopbackAddr, auth.KeyRoleHuman, nil)
+	if roster.Code != http.StatusOK {
+		t.Fatalf("setup-pair: GET devices after revoke = %d (%s), want 200", roster.Code, roster.Body.String())
+	}
+	if strings.Contains(roster.Body.String(), ex.DeviceID) {
+		t.Errorf("setup-pair: revoked device %s still in roster: %s", ex.DeviceID, roster.Body.String())
+	}
+}
+
+func TestSetupPairExchangeRateLimited(t *testing.T) {
+	_, mux, _, _ := setupPairTestServer(t, true)
+	const peer = "127.0.0.1:43333"
+	// Burst is setupPairExchangeBurst (5); the next attempt is 429.
+	for i := range setupPairExchangeBurst {
+		w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", peer, "",
+			map[string]any{"code": "deadbeef"})
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("setup-pair: attempt %d = %d (%s), want 403 invalid code", i+1, w.Code, w.Body.String())
+		}
+	}
+	w := setupPairRequest(t, mux, http.MethodPost, "/api/v1/setup/pair/exchange", peer, "",
+		map[string]any{"code": "deadbeef"})
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("setup-pair: over-burst exchange = %d (%s), want 429", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Errorf("setup-pair: 429 response missing Retry-After header")
 	}
 }
