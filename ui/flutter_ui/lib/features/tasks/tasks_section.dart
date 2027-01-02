@@ -13,7 +13,22 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/error_banner.dart' show ErrorText;
 import '../../widgets/loading.dart' show LoadingNote;
+import '../../core/platform/platform_target.dart' show isIosPlatform;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'tasks_selection.dart' show activeTaskProvider;
+
+/// iOS hit-target floor wrapper: enforces the 44pt minimum box on iOS and
+/// returns [child] untouched on desktop (desktop layout stays byte-identical).
+Widget _iosTouchBox(Widget child) {
+  if (!isIosPlatform) return child;
+  return ConstrainedBox(
+    constraints: const BoxConstraints(
+      minWidth: kIosTouchTarget,
+      minHeight: kIosTouchTarget,
+    ),
+    child: child,
+  );
+}
 
 /// Rail Tasks section — the owner-picked 302-tree-outline surface
 /// (`.scratch/sketches/tasks-visualization/302-tree-outline/index.html`),
@@ -157,6 +172,17 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
     final pending = ref.read(activeTaskProvider);
     if (pending != null) {
       _consumeActiveTask(pending);
+    }
+    // The desktop shell owns the initial task-list load; inside the iOS shell
+    // nothing else seeds it, so load once when the provider is still empty.
+    if (ref.read(taskProvider).tasks.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final state = ref.read(taskProvider);
+        if (state.tasks.isEmpty && !state.isLoading) {
+          unawaited(ref.read(taskProvider.notifier).loadTasks());
+        }
+      });
     }
     _schedulePhasePrefetch();
   }
@@ -568,89 +594,152 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final detailWidth = constraints.maxWidth < 760
-                    ? constraints.maxWidth * 0.46
-                    : 470.0;
+                // Below 760pt content width (phones) the master/detail split
+                // collapses to list-first: the detail is only in the tree
+                // once a row is selected, rendered as a full-width pushed
+                // page with a back affordance. Desktop keeps the 470pt
+                // side-by-side split.
+                final narrow = constraints.maxWidth < 760;
+                final treePane = SingleChildScrollView(
+                  key: const ValueKey('tasks-tree-scroll'),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+                  child: _TreePane(
+                    key: const ValueKey('tasks-tree'),
+                    goals: goals,
+                    filter: _filter,
+                    matches: _matchesFilter,
+                    selectedTaskId: _selectedTaskId,
+                    collapsedGoals: _collapsedGoals,
+                    collapsedPlans: _collapsedPlans,
+                    stepsForTask: _treeStepsFor,
+                    inspectedStepId: _inspectedStepId,
+                    rowFocusNodes: _taskRowFocusNodes,
+                    now: _now(),
+                    emptyLabel: global
+                        ? 'no tasks'
+                        : project == null
+                        ? 'no active project'
+                        : 'no tasks in this project',
+                    taskListCapped: taskState.tasks.length >= _taskPageLimit,
+                    unattributed: _unattributedTasks,
+                    onOpenTask: (task) => _openTask(task.id),
+                    onSelectStep: _selectStep,
+                    onToggleGoal: (key) => setState(() {
+                      _collapsedGoals.contains(key)
+                          ? _collapsedGoals.remove(key)
+                          : _collapsedGoals.add(key);
+                    }),
+                    onTogglePlan: (key) => setState(() {
+                      _collapsedPlans.contains(key)
+                          ? _collapsedPlans.remove(key)
+                          : _collapsedPlans.add(key);
+                    }),
+                  ),
+                );
+                final detailChild = selected == null
+                    ? (_selectedTaskId == null
+                          // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
+                          ? _EmptyDetail()
+                          // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
+                          : _OutOfScopeDetail())
+                    : _TaskInspectorPane(
+                        key: const ValueKey('tasks-inspector'),
+                        task: selected,
+                        plan: _planForTask(planState.plans, selected),
+                        steps: _stepsFor(selected.id),
+                        stepsLoading:
+                            _stepsLoading == selected.id &&
+                            _stepsFor(selected.id) == null,
+                        stepsError:
+                            _stepsErrors[selected.id] ?? selected.stepsError,
+                        inspectedStepId: _inspectedStepId,
+                        now: _now(),
+                        onInspectStep: _selectStep,
+                        onCloseStep: () =>
+                            setState(() => _inspectedStepId = null),
+                        onRetrySteps: () =>
+                            unawaited(_loadSteps(selected.id, force: true)),
+                        onClose: () => setState(() {
+                          _selectedTaskId = null;
+                          _inspectedStepId = null;
+                        }),
+                      );
+                if (narrow) {
+                  if (_selectedTaskId == null) return treePane;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: palette.surfaceAlt,
+                          border: Border(
+                            bottom: BorderSide(color: palette.border),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            _iosTouchBox(
+                              IconButton(
+                                key: const ValueKey('ios-panel-back'),
+                                tooltip: 'back',
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(
+                                  width: kIosTouchTarget,
+                                  height: kIosTouchTarget,
+                                ),
+                                icon: Icon(
+                                  Icons.arrow_back,
+                                  size: 18,
+                                  color: palette.textPrimary,
+                                ),
+                                onPressed: () => setState(() {
+                                  _selectedTaskId = null;
+                                  _inspectedStepId = null;
+                                }),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                _selectedTaskId ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CyberpunkTypography.bodySmall.copyWith(
+                                  color: palette.textMuted,
+                                  fontSize: 11,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Container(
+                          key: const ValueKey('tasks-detail-pane'),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
+                            child: detailChild,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        key: const ValueKey('tasks-tree-scroll'),
-                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
-                        child: _TreePane(
-                          key: const ValueKey('tasks-tree'),
-                          goals: goals,
-                          filter: _filter,
-                          matches: _matchesFilter,
-                          selectedTaskId: _selectedTaskId,
-                          collapsedGoals: _collapsedGoals,
-                          collapsedPlans: _collapsedPlans,
-                          stepsForTask: _treeStepsFor,
-                          inspectedStepId: _inspectedStepId,
-                          rowFocusNodes: _taskRowFocusNodes,
-                          now: _now(),
-                          emptyLabel: global
-                              ? 'no tasks'
-                              : project == null
-                              ? 'no active project'
-                              : 'no tasks in this project',
-                          taskListCapped:
-                              taskState.tasks.length >= _taskPageLimit,
-                          unattributed: _unattributedTasks,
-                          onOpenTask: (task) => _openTask(task.id),
-                          onSelectStep: _selectStep,
-                          onToggleGoal: (key) => setState(() {
-                            _collapsedGoals.contains(key)
-                                ? _collapsedGoals.remove(key)
-                                : _collapsedGoals.add(key);
-                          }),
-                          onTogglePlan: (key) => setState(() {
-                            _collapsedPlans.contains(key)
-                                ? _collapsedPlans.remove(key)
-                                : _collapsedPlans.add(key);
-                          }),
-                        ),
-                      ),
-                    ),
+                    Expanded(child: treePane),
                     Container(
                       key: const ValueKey('tasks-detail-pane'),
-                      width: detailWidth,
+                      width: 470.0,
                       decoration: BoxDecoration(
                         border: Border(left: BorderSide(color: palette.border)),
                       ),
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
-                        child: selected == null
-                            ? (_selectedTaskId == null
-                                  // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
-                                  ? _EmptyDetail()
-                                  // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
-                                  : _OutOfScopeDetail())
-                            : _TaskInspectorPane(
-                                key: const ValueKey('tasks-inspector'),
-                                task: selected,
-                                plan: _planForTask(planState.plans, selected),
-                                steps: _stepsFor(selected.id),
-                                stepsLoading:
-                                    _stepsLoading == selected.id &&
-                                    _stepsFor(selected.id) == null,
-                                stepsError:
-                                    _stepsErrors[selected.id] ??
-                                    selected.stepsError,
-                                inspectedStepId: _inspectedStepId,
-                                now: _now(),
-                                onInspectStep: _selectStep,
-                                onCloseStep: () =>
-                                    setState(() => _inspectedStepId = null),
-                                onRetrySteps: () => unawaited(
-                                  _loadSteps(selected.id, force: true),
-                                ),
-                                onClose: () => setState(() {
-                                  _selectedTaskId = null;
-                                  _inspectedStepId = null;
-                                }),
-                              ),
+                        child: detailChild,
                       ),
                     ),
                   ],
@@ -1082,6 +1171,28 @@ class _FilterStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final label = Text(
+      'state:',
+      style: CyberpunkTypography.bodySmall.copyWith(
+        color: palette.textMuted,
+        fontSize: 11,
+      ),
+    );
+    final chips = Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final chip in _chipOrder)
+          _FilterChip(
+            key: ValueKey('tasks-filter-chip-$chip'),
+            label: chip == 'blocked' && blockedStepsPending
+                ? 'blocked (steps loading…)'
+                : chip,
+            active: active == chip,
+            onTap: () => onPick(chip),
+          ),
+      ],
+    );
     return Container(
       key: const ValueKey('tasks-filter'),
       padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
@@ -1089,42 +1200,33 @@ class _FilterStrip extends StatelessWidget {
         color: palette.surfaceAlt,
         border: Border(bottom: BorderSide(color: palette.border)),
       ),
-      child: Row(
-        children: [
-          Text(
-            'state:',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: palette.textMuted,
-              fontSize: 11,
-            ),
-          ),
-          Expanded(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final chip in _chipOrder)
-                  _FilterChip(
-                    key: ValueKey('tasks-filter-chip-$chip'),
-                    label: chip == 'blocked' && blockedStepsPending
-                        ? 'blocked (steps loading…)'
-                        : chip,
-                    active: active == chip,
-                    onTap: () => onPick(chip),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'j/k select · enter open · +/- collapse',
-            key: const ValueKey('tasks-keyhint'),
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: palette.textMuted,
-              fontSize: 10,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Below 760pt content width (phones) the keyboard keyhint is
+          // hidden and the filter chips wrap on their own row; the desktop
+          // strip keeps its single-row label + chips + keyhint layout.
+          if (constraints.maxWidth < 760) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [label, const SizedBox(height: 4), chips],
+            );
+          }
+          return Row(
+            children: [
+              label,
+              Expanded(child: chips),
+              const SizedBox(width: 8),
+              Text(
+                'j/k select · enter open · +/- collapse',
+                key: const ValueKey('tasks-keyhint'),
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.textMuted,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1382,6 +1484,9 @@ class _GoalHead extends StatelessWidget {
                 onTap: onTap,
                 borderRadius: BorderRadius.circular(4),
                 child: Container(
+                  constraints: BoxConstraints(
+                    minHeight: isIosPlatform ? kIosTouchTarget : 0,
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 5,
@@ -1525,7 +1630,10 @@ class _PlanBlock extends StatelessWidget {
                 key: ValueKey('tasks-plan-toggle-${block.key}'),
                 onTap: onTogglePlan,
                 borderRadius: BorderRadius.circular(4),
-                child: Padding(
+                child: Container(
+                  constraints: BoxConstraints(
+                    minHeight: isIosPlatform ? kIosTouchTarget : 0,
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 3,
@@ -1563,15 +1671,19 @@ class _PlanBlock extends StatelessWidget {
                         _StateChip(state: block.state),
                       ],
                       const SizedBox(width: 6),
-                      Text(
-                        block.plan == null
-                            ? '${block.tasks.length} tasks'
-                            : '${block.plan!.phases.length} phases · '
-                                  '${block.stepCount} steps',
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: palette.textMuted,
-                          fontSize: 10,
-                          fontFamily: 'monospace',
+                      Flexible(
+                        child: Text(
+                          block.plan == null
+                              ? '${block.tasks.length} tasks'
+                              : '${block.plan!.phases.length} phases · '
+                                    '${block.stepCount} steps',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            color: palette.textMuted,
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
                     ],
@@ -1761,6 +1873,9 @@ class _TaskRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: Container(
             key: ValueKey('tasks-row-${selected ? 'sel' : 'unsel'}-${task.id}'),
+            constraints: BoxConstraints(
+              minHeight: isIosPlatform ? kIosTouchTarget : 0,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             margin: EdgeInsets.only(left: nested ? 30 : 14),
             decoration: BoxDecoration(
@@ -1864,7 +1979,10 @@ class _TreeStepRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(3),
-          child: Padding(
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: isIosPlatform ? kIosTouchTarget : 0,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: Row(
               children: [
@@ -2057,9 +2175,9 @@ class _TaskInspectorPane extends StatelessWidget {
                 iconSize: 13,
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
+                constraints: BoxConstraints.tightFor(
+                  width: isIosPlatform ? kIosTouchTarget : 32,
+                  height: isIosPlatform ? kIosTouchTarget : 32,
                 ),
                 icon: Icon(Icons.close, color: palette.textMuted),
                 onPressed: onClose,
@@ -2319,6 +2437,9 @@ class _StepRow extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(4),
           child: Container(
+            constraints: BoxConstraints(
+              minHeight: isIosPlatform ? kIosTouchTarget : 0,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
             decoration: BoxDecoration(
               color: inspected ? palette.surfaceAlt : null,
@@ -2519,7 +2640,14 @@ class _StepInspectBlockState extends ConsumerState<_StepInspectBlock> {
                   key: const ValueKey('tasks-step-inspect-close'),
                   onTap: widget.onClose,
                   borderRadius: BorderRadius.circular(3),
-                  child: Padding(
+                  child: Container(
+                    constraints: isIosPlatform
+                        ? const BoxConstraints(
+                            minWidth: kIosTouchTarget,
+                            minHeight: kIosTouchTarget,
+                          )
+                        : null,
+                    alignment: isIosPlatform ? Alignment.center : null,
                     padding: const EdgeInsets.all(2),
                     child: Icon(
                       Icons.close,
@@ -2847,7 +2975,7 @@ class _EvidenceRowState extends State<_EvidenceRow> {
                     ),
                     onTap: () => setState(() => _expanded = !_expanded),
                     borderRadius: BorderRadius.circular(3),
-                    child: Text(shown, style: valueStyle),
+                    child: _iosTouchBox(Text(shown, style: valueStyle)),
                   ),
                 ),
               )
@@ -3037,6 +3165,7 @@ class _FilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final touch = isIosPlatform ? kIosTouchTarget : 0.0;
     return Semantics(
       button: true,
       selected: active,
@@ -3047,6 +3176,7 @@ class _FilterChip extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(10),
           child: Container(
+            constraints: BoxConstraints(minWidth: touch, minHeight: touch),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
               color: active ? palette.primary.withValues(alpha: 0.08) : null,
@@ -3055,11 +3185,15 @@ class _FilterChip extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(
-              label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: active ? palette.primary : palette.textMuted,
-                fontSize: 11,
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: active ? palette.primary : palette.textMuted,
+                  fontSize: 11,
+                ),
               ),
             ),
           ),
