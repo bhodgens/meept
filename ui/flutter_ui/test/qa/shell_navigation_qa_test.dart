@@ -102,12 +102,22 @@ void main() {
     addTearDown(() async => daemon.dispose());
   });
 
+  // Bounded settle: live tickers (tasks duration ticker, polls) keep
+  // scheduling frames once real daemon data lands; on a slow CI runner the
+  // data can arrive mid-pumpAndSettle, which then burns its 10-minute fake
+  // timeout. Fixed pumps always terminate and still flush animations.
+  Future<void> settleFrames(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<void> runReal(WidgetTester tester, Future<void> Function() fn) async {
     await tester.runAsync(() async {
       await fn();
       await Future<void>.delayed(const Duration(milliseconds: 160));
     });
-    await tester.pumpAndSettle();
+    await settleFrames(tester);
   }
 
   /// Real app router against the StubDaemon (real HTTP/socket event loop).
@@ -1283,7 +1293,7 @@ void main() {
         LogicalKeyboardKey.shiftLeft,
         platform: 'linux',
       );
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       expect(find.text('keyboard shortcuts'), findsOneWidget);
       expect(find.text('ctrl+1..7'), findsOneWidget);
       expect(find.text('ctrl+\\'), findsOneWidget);
@@ -1295,7 +1305,7 @@ void main() {
       expect(find.text('?'), findsWidgets);
       expect(find.textContaining('cmd+x'), findsNothing);
       await tester.tap(find.text('close'));
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       expect(find.text('keyboard shortcuts'), findsNothing);
     });
 
@@ -1428,7 +1438,7 @@ void main() {
       final row = find.byKey(const ValueKey('settings-row-rendering.markdown'));
       expect(row, findsOneWidget);
       await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       await runReal(tester, () async {
         await tester.tap(
           find.descendant(of: row, matching: find.byType(Switch)),
@@ -1445,7 +1455,7 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       expect(find.text('1 unsaved change'), findsOneWidget);
     }
 
@@ -1676,7 +1686,7 @@ void main() {
       expect(asked, 1, reason: 'one in-flight request, one guard ask');
 
       gate.complete(false);
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       expect(await pop, isTrue);
       expect(router.state.uri.path, '/settings');
       expect(settingsSurface, findsOneWidget);
@@ -1725,7 +1735,7 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
+      await settleFrames(tester);
       expect(find.text('mark_superseded - confirm action'), findsOneWidget);
       expect(find.text('old:'), findsOneWidget);
       expect(find.text('new:'), findsOneWidget);

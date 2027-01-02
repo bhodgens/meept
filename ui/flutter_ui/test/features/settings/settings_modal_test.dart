@@ -28,12 +28,22 @@ void main() {
 
   /// Runs [fn] with a real event loop so the stub's HTTP responses land and
   /// dio's timeout timers are cancelled before the fake-clock checks.
+  // Bounded settle: live tickers (tasks duration ticker, polls) keep
+  // scheduling frames once real daemon data lands; on a slow CI runner the
+  // data can arrive mid-pumpAndSettle, which then burns its 10-minute fake
+  // timeout. Fixed pumps always terminate and still flush animations.
+  Future<void> settleFrames(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<void> runReal(WidgetTester tester, Future<void> Function() fn) async {
     await tester.runAsync(() async {
       await fn();
       await Future<void>.delayed(const Duration(milliseconds: 160));
     });
-    await tester.pumpAndSettle();
+    await settleFrames(tester);
   }
 
   Future<GoRouter> pumpAt(
