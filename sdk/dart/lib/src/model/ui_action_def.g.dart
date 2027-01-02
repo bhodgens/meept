@@ -20,10 +20,7 @@ class _$UIActionDef extends UIActionDef {
       (UIActionDefBuilder()..update(updates))._build();
 
   _$UIActionDef._(
-      {required this.id,
-      required this.label,
-      required this.type,
-      this.style})
+      {required this.id, required this.label, required this.type, this.style})
       : super._();
   @override
   UIActionDef rebuild(void Function(UIActionDefBuilder) updates) =>
@@ -81,8 +78,7 @@ class UIActionDefBuilder implements Builder<UIActionDef, UIActionDefBuilder> {
 
   String? _style;
   String? get style => _$this._style;
-  set style(String? style) =>
-      _$this._style = style;
+  set style(String? style) => _$this._style = style;
 
   UIActionDefBuilder() {
     UIActionDef._defaults(this);

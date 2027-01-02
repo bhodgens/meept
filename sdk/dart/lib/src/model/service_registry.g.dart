@@ -42,9 +42,9 @@ class _$ServiceRegistry extends ServiceRegistry {
   @override
   final JsonObject? model;
   @override
-  final JsonObject? calendar;
+  final JsonObject? setup;
   @override
-  final JsonObject? runtime;
+  final JsonObject? calendar;
   @override
   final JsonObject? terminal;
   @override
@@ -52,7 +52,17 @@ class _$ServiceRegistry extends ServiceRegistry {
   @override
   final JsonObject? plan;
   @override
+  final JsonObject? runtime;
+  @override
   final JsonObject? search;
+  @override
+  final JsonObject? upload;
+  @override
+  final JsonObject? employee;
+  @override
+  final JsonObject? reflection;
+  @override
+  final JsonObject? prompt;
 
   factory _$ServiceRegistry([void Function(ServiceRegistryBuilder)? updates]) =>
       (ServiceRegistryBuilder()..update(updates))._build();
@@ -75,12 +85,17 @@ class _$ServiceRegistry extends ServiceRegistry {
       this.templates,
       this.daemon,
       this.model,
+      this.setup,
       this.calendar,
-      this.runtime,
       this.terminal,
       this.project,
       this.plan,
-      this.search})
+      this.runtime,
+      this.search,
+      this.upload,
+      this.employee,
+      this.reflection,
+      this.prompt})
       : super._();
   @override
   ServiceRegistry rebuild(void Function(ServiceRegistryBuilder) updates) =>
@@ -110,12 +125,17 @@ class _$ServiceRegistry extends ServiceRegistry {
         templates == other.templates &&
         daemon == other.daemon &&
         model == other.model &&
+        setup == other.setup &&
         calendar == other.calendar &&
-        runtime == other.runtime &&
         terminal == other.terminal &&
         project == other.project &&
         plan == other.plan &&
-        search == other.search;
+        runtime == other.runtime &&
+        search == other.search &&
+        upload == other.upload &&
+        employee == other.employee &&
+        reflection == other.reflection &&
+        prompt == other.prompt;
   }
 
   @override
@@ -138,12 +158,17 @@ class _$ServiceRegistry extends ServiceRegistry {
     _$hash = $jc(_$hash, templates.hashCode);
     _$hash = $jc(_$hash, daemon.hashCode);
     _$hash = $jc(_$hash, model.hashCode);
+    _$hash = $jc(_$hash, setup.hashCode);
     _$hash = $jc(_$hash, calendar.hashCode);
-    _$hash = $jc(_$hash, runtime.hashCode);
     _$hash = $jc(_$hash, terminal.hashCode);
     _$hash = $jc(_$hash, project.hashCode);
     _$hash = $jc(_$hash, plan.hashCode);
+    _$hash = $jc(_$hash, runtime.hashCode);
     _$hash = $jc(_$hash, search.hashCode);
+    _$hash = $jc(_$hash, upload.hashCode);
+    _$hash = $jc(_$hash, employee.hashCode);
+    _$hash = $jc(_$hash, reflection.hashCode);
+    _$hash = $jc(_$hash, prompt.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -168,12 +193,17 @@ class _$ServiceRegistry extends ServiceRegistry {
           ..add('templates', templates)
           ..add('daemon', daemon)
           ..add('model', model)
+          ..add('setup', setup)
           ..add('calendar', calendar)
-          ..add('runtime', runtime)
           ..add('terminal', terminal)
           ..add('project', project)
           ..add('plan', plan)
-          ..add('search', search))
+          ..add('runtime', runtime)
+          ..add('search', search)
+          ..add('upload', upload)
+          ..add('employee', employee)
+          ..add('reflection', reflection)
+          ..add('prompt', prompt))
         .toString();
   }
 }
@@ -251,13 +281,13 @@ class ServiceRegistryBuilder
   JsonObject? get model => _$this._model;
   set model(JsonObject? model) => _$this._model = model;
 
+  JsonObject? _setup;
+  JsonObject? get setup => _$this._setup;
+  set setup(JsonObject? setup) => _$this._setup = setup;
+
   JsonObject? _calendar;
   JsonObject? get calendar => _$this._calendar;
   set calendar(JsonObject? calendar) => _$this._calendar = calendar;
-
-  JsonObject? _runtime;
-  JsonObject? get runtime => _$this._runtime;
-  set runtime(JsonObject? runtime) => _$this._runtime = runtime;
 
   JsonObject? _terminal;
   JsonObject? get terminal => _$this._terminal;
@@ -271,9 +301,29 @@ class ServiceRegistryBuilder
   JsonObject? get plan => _$this._plan;
   set plan(JsonObject? plan) => _$this._plan = plan;
 
+  JsonObject? _runtime;
+  JsonObject? get runtime => _$this._runtime;
+  set runtime(JsonObject? runtime) => _$this._runtime = runtime;
+
   JsonObject? _search;
   JsonObject? get search => _$this._search;
   set search(JsonObject? search) => _$this._search = search;
+
+  JsonObject? _upload;
+  JsonObject? get upload => _$this._upload;
+  set upload(JsonObject? upload) => _$this._upload = upload;
+
+  JsonObject? _employee;
+  JsonObject? get employee => _$this._employee;
+  set employee(JsonObject? employee) => _$this._employee = employee;
+
+  JsonObject? _reflection;
+  JsonObject? get reflection => _$this._reflection;
+  set reflection(JsonObject? reflection) => _$this._reflection = reflection;
+
+  JsonObject? _prompt;
+  JsonObject? get prompt => _$this._prompt;
+  set prompt(JsonObject? prompt) => _$this._prompt = prompt;
 
   ServiceRegistryBuilder() {
     ServiceRegistry._defaults(this);
@@ -299,12 +349,17 @@ class ServiceRegistryBuilder
       _templates = $v.templates;
       _daemon = $v.daemon;
       _model = $v.model;
+      _setup = $v.setup;
       _calendar = $v.calendar;
-      _runtime = $v.runtime;
       _terminal = $v.terminal;
       _project = $v.project;
       _plan = $v.plan;
+      _runtime = $v.runtime;
       _search = $v.search;
+      _upload = $v.upload;
+      _employee = $v.employee;
+      _reflection = $v.reflection;
+      _prompt = $v.prompt;
       _$v = null;
     }
     return this;
@@ -343,12 +398,17 @@ class ServiceRegistryBuilder
           templates: templates,
           daemon: daemon,
           model: model,
+          setup: setup,
           calendar: calendar,
-          runtime: runtime,
           terminal: terminal,
           project: project,
           plan: plan,
+          runtime: runtime,
           search: search,
+          upload: upload,
+          employee: employee,
+          reflection: reflection,
+          prompt: prompt,
         );
     replace(_$result);
     return _$result;

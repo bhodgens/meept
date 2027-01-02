@@ -12,7 +12,7 @@ class _$PublishRequest extends PublishRequest {
   @override
   final String type;
   @override
-  final String? source;
+  final String? source_;
   @override
   final String? payload;
 
@@ -20,10 +20,7 @@ class _$PublishRequest extends PublishRequest {
       (PublishRequestBuilder()..update(updates))._build();
 
   _$PublishRequest._(
-      {required this.topic,
-      required this.type,
-      this.source,
-      this.payload})
+      {required this.topic, required this.type, this.source_, this.payload})
       : super._();
   @override
   PublishRequest rebuild(void Function(PublishRequestBuilder) updates) =>
@@ -38,7 +35,7 @@ class _$PublishRequest extends PublishRequest {
     return other is PublishRequest &&
         topic == other.topic &&
         type == other.type &&
-        source == other.source &&
+        source_ == other.source_ &&
         payload == other.payload;
   }
 
@@ -47,7 +44,7 @@ class _$PublishRequest extends PublishRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, topic.hashCode);
     _$hash = $jc(_$hash, type.hashCode);
-    _$hash = $jc(_$hash, source.hashCode);
+    _$hash = $jc(_$hash, source_.hashCode);
     _$hash = $jc(_$hash, payload.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
@@ -58,7 +55,7 @@ class _$PublishRequest extends PublishRequest {
     return (newBuiltValueToStringHelper(r'PublishRequest')
           ..add('topic', topic)
           ..add('type', type)
-          ..add('source', source)
+          ..add('source_', source_)
           ..add('payload', payload))
         .toString();
   }
@@ -76,15 +73,13 @@ class PublishRequestBuilder
   String? get type => _$this._type;
   set type(String? type) => _$this._type = type;
 
-  String? _source;
-  String? get source => _$this._source;
-  set source(String? source) =>
-      _$this._source = source;
+  String? _source_;
+  String? get source_ => _$this._source_;
+  set source_(String? source_) => _$this._source_ = source_;
 
   String? _payload;
   String? get payload => _$this._payload;
-  set payload(String? payload) =>
-      _$this._payload = payload;
+  set payload(String? payload) => _$this._payload = payload;
 
   PublishRequestBuilder() {
     PublishRequest._defaults(this);
@@ -95,7 +90,7 @@ class PublishRequestBuilder
     if ($v != null) {
       _topic = $v.topic;
       _type = $v.type;
-      _source = $v.source;
+      _source_ = $v.source_;
       _payload = $v.payload;
       _$v = null;
     }
@@ -122,7 +117,7 @@ class PublishRequestBuilder
               topic, r'PublishRequest', 'topic'),
           type: BuiltValueNullFieldError.checkNotNull(
               type, r'PublishRequest', 'type'),
-          source: source,
+          source_: source_,
           payload: payload,
         );
     replace(_$result);

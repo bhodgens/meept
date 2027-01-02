@@ -99,13 +99,11 @@ class SkillInfoBuilder implements Builder<SkillInfo, SkillInfoBuilder> {
 
   String? _category;
   String? get category => _$this._category;
-  set category(String? category) =>
-      _$this._category = category;
+  set category(String? category) => _$this._category = category;
 
   String? _capabilities;
   String? get capabilities => _$this._capabilities;
-  set capabilities(String? capabilities) =>
-      _$this._capabilities = capabilities;
+  set capabilities(String? capabilities) => _$this._capabilities = capabilities;
 
   bool? _enabled;
   bool? get enabled => _$this._enabled;
@@ -113,8 +111,7 @@ class SkillInfoBuilder implements Builder<SkillInfo, SkillInfoBuilder> {
 
   String? _uiType;
   String? get uiType => _$this._uiType;
-  set uiType(String? uiType) =>
-      _$this._uiType = uiType;
+  set uiType(String? uiType) => _$this._uiType = uiType;
 
   SkillInfoBuilder() {
     SkillInfo._defaults(this);

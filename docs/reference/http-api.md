@@ -662,8 +662,10 @@ Returns counters for summarization failures, dropped messages, compaction events
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config (full replace) |
 | PATCH | `/api/v1/config/client` | Merge-patch client config (RFC 7396) |
-| GET | `/api/v1/config/models` | Get models config |
-| POST | `/api/v1/config/models` | Save models config |
+| GET | `/api/v1/config/models` | Get models config (raw JSON5 text) |
+| POST | `/api/v1/config/models` | Save models config (raw text; triggers the models runtime reload) |
+| GET | `/api/v1/config/models/structured` | Structured models view: `slots`, `aliases`, `providers` with per-model `model_meta` (`context_limit`, `context_source`, `max_output`) |
+| PUT | `/api/v1/config/models/structured` | Apply slot changes and alias upserts/deletes (`null` deletes an alias) to the user `models.json5`; triggers the models runtime reload; 400 on unknown slot key or wrong type |
 | GET | `/api/v1/config/menubar` | Get menubar config |
 | POST | `/api/v1/config/menubar` | Save menubar config |
 | POST | `/api/v1/config/normalize` | Normalize JSON5 config content |
@@ -685,6 +687,21 @@ non-loopback address, a remote GUI gets 403 on the read (the GUI's
 multi-user probe reports "could not load daemon config", and the meept.json5
 editor was already write-blocked remotely). Same-host clients — the GUI
 whether web or desktop, the CLI, and local tools — are unaffected.
+
+**Models config and hot reload.** `POST /api/v1/config/models` writes the
+raw JSON5 text; `PUT /api/v1/config/models/structured` applies a structured
+change (slots + `model_aliases` upserts, `null` deletes an alias) to the
+user `models.json5` through a raw-AST patch that never expands `${VAR}`
+placeholders. Both reply with the effective model state and trigger the
+daemon's models runtime reload (`Daemon.ReloadModelsConfig`); if the reload
+fails the response is a 500 and the running config is unchanged. The
+structured GET payload is `{"slots": {...}, "aliases": {...}, "providers":
+[{"name", "api", "base_url", "default_model", "no_auth", "has_api_key",
+"disabled", "models": [...], "model_meta": {"<model>": {"context_limit",
+"context_source", "max_output"}}}]}`; provider API keys are never returned
+(only `has_api_key`), and `context_source` is one of `config`, `discovered`,
+`catalog`, `unknown` (explicit user config > discovered metadata >
+built-in default).
 
 ### Agents
 
@@ -1059,6 +1076,9 @@ When enabled, the WebSocket handler subscribes to the message bus and broadcasts
 | GET | `/mcp/sse` | MCP Server-Sent Events stream | `mcp: true` |
 | GET | `/api/v1/mcp/servers` | List configured MCP client servers + runtime stats | — |
 | PUT | `/api/v1/mcp/servers/{name}/enabled` | Toggle a client server's enabled flag | — |
+| POST | `/api/v1/mcp/servers` | Create a client MCP server entry (`{"config": {...}}`) | — |
+| PUT | `/api/v1/mcp/servers/{name}` | Replace a client MCP server entry (mask-aware update) | — |
+| DELETE | `/api/v1/mcp/servers/{name}` | Delete a client MCP server entry | — |
 | GET | `/api/v1/acp/agents` | List ACP client agents + live session state | — |
 | GET | `/api/v1/acp/permissions` | List pending ACP human-relay permission requests | — |
 | POST | `/api/v1/acp/permissions/resolve` | Answer an ACP permission request (`{id, decision}`) | — |
@@ -1107,6 +1127,9 @@ These endpoints manage meept's own MCP *client* catalog (the servers meept launc
 |--------|------|-------------|
 | GET | `/api/v1/mcp/servers` | List all configured MCP servers with runtime state and stats |
 | PUT | `/api/v1/mcp/servers/{name}/enabled` | Toggle a server's enabled flag (persists atomically + reloads manager) |
+| POST | `/api/v1/mcp/servers` | Create a server entry (`{"config": {...}}`); 409 when the name exists, 400 on invalid name/type/command/url |
+| PUT | `/api/v1/mcp/servers/{name}` | Replace a server entry; `***`-masked secret values restore the stored on-disk values; 404 unknown name |
+| DELETE | `/api/v1/mcp/servers/{name}` | Delete a server entry; 404 unknown name |
 
 **List Servers:**
 ```bash
@@ -1146,6 +1169,22 @@ curl -X PUT http://localhost:8081/api/v1/mcp/servers/github/enabled \
 Response: the updated `ServerStatusEntry` for that server.
 
 The handler reads the on-disk config fresh, mutates only the named entry's `Enabled` field, writes the file atomically (temp file + rename), then triggers `Manager.Reload`. Lost-update is avoided because the on-disk file — not a cached copy — is the source of truth for the write.
+
+**Create, Update, Delete:**
+```bash
+curl -X POST http://localhost:8081/api/v1/mcp/servers \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"name": "files", "type": "stdio", "command": ["npx", "-y", "server-files"], "enabled": true}}'
+curl -X PUT http://localhost:8081/api/v1/mcp/servers/files \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"description": "local files"}}'
+curl -X DELETE http://localhost:8081/api/v1/mcp/servers/files
+```
+
+- `POST` creates the entry. `type` is `stdio` (needs `command`) or `http` (needs `url`); an empty type is inferred from whichever is present. Name must be non-empty with no whitespace or `/`.
+- `PUT` replaces the entry named in the path. Any secret-bearing value equal to the mask sentinel `***` (env/header values by key, command argv tokens by index, URL userinfo) restores the stored on-disk value, so a masked round-trip never overwrites a real secret. `{"config": ...}` carries the same `ServerConfig` fields as the list response.
+- `DELETE` removes the entry.
+- Every write loads the on-disk config through the placeholder-preserving lane (`${VAR}` placeholders survive), saves atomically, reloads the MCP manager and best-effort re-syncs MCP tools. Replies are masked like the list endpoint (header/env values `***`). The RPC surface carries the same operations as `mcp.create`, `mcp.update` and `mcp.delete`.
 
 ### ACP Client Agents
 

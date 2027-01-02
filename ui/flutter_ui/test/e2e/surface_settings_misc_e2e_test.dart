@@ -628,8 +628,18 @@ void main() {
       );
       fake.eventsGate = null;
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1150));
-      expect(fake.eventsCalls, 2, reason: 'the poller resumes after release');
+      // Pump bounded 100ms steps until the resumed poll lands. One 1150ms
+      // pump is not exact: a tick pending near the window start plus the
+      // shortest re-armed interval (850ms) can both land inside it, so the
+      // count can pass 2 in one pump depending on timer phase.
+      for (var i = 0; i < 25 && fake.eventsCalls < 2; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        fake.eventsCalls,
+        greaterThanOrEqualTo(2),
+        reason: 'the poller resumes after release',
+      );
     });
 
     testWidgets('the 2s status poll is single-flight (fake clock)', (

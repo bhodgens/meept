@@ -17,10 +17,7 @@ class _$AttendeeInfo extends AttendeeInfo {
   factory _$AttendeeInfo([void Function(AttendeeInfoBuilder)? updates]) =>
       (AttendeeInfoBuilder()..update(updates))._build();
 
-  _$AttendeeInfo._(
-      {required this.email,
-      this.displayName,
-      this.response})
+  _$AttendeeInfo._({required this.email, this.displayName, this.response})
       : super._();
   @override
   AttendeeInfo rebuild(void Function(AttendeeInfoBuilder) updates) =>
@@ -68,13 +65,11 @@ class AttendeeInfoBuilder
 
   String? _displayName;
   String? get displayName => _$this._displayName;
-  set displayName(String? displayName) =>
-      _$this._displayName = displayName;
+  set displayName(String? displayName) => _$this._displayName = displayName;
 
   String? _response;
   String? get response => _$this._response;
-  set response(String? response) =>
-      _$this._response = response;
+  set response(String? response) => _$this._response = response;
 
   AttendeeInfoBuilder() {
     AttendeeInfo._defaults(this);

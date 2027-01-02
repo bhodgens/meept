@@ -126,6 +126,24 @@ Each model entry supports these fields:
 | `image` | Image generation |
 | `video` | Video generation |
 
+## Hot Reload and Auto-Detected Metadata
+
+- **Hot reload:** saving `models.json5` (structured settings via
+  `PUT /api/v1/config/models/structured`, raw editor via
+  `POST /api/v1/config/models`, or SIGHUP / `config.reload`) applies the new
+  slots, aliases, providers and model entries to the running daemon without a
+  restart: the resolver, ProviderManager pool, slot clients, classification
+  token caps and classifier failover alias, ChatHandler slot snapshots, the
+  reasoning default-model handler, discovery endpoints and llama-swap routing
+  all re-read the new config. A failed reload returns an error and leaves the
+  running config untouched.
+- **Auto-detected metadata:** context discovery is on by default. Detected
+  context lengths are stored in `$MEEPT_HOME/model_metadata.db` and fill blank
+  config values at runtime; an explicit user `context_limit` always wins.
+  Precedence: explicit user `models.json5` value > discovered database value
+  > bundled/built-in default. See
+  [LLM Configuration](../configuration/llm.md#context-discovery-configuration).
+
 ## Model Aliases
 
 Aliases provide failover rotation with health tracking:

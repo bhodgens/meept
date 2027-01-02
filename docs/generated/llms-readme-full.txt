@@ -1310,6 +1310,13 @@ aggressiveness = 0.5
 }
 ```
 
+Models edits hot-reload: saving via `PUT /api/v1/config/models/structured`,
+`POST /api/v1/config/models` or SIGHUP applies new slots, aliases and
+providers to the running daemon without a restart. Context lengths are
+auto-detected from provider APIs (on by default), persisted in
+`$MEEPT_HOME/model_metadata.db`, and fill blank config values; an explicit
+user `context_limit` always wins.
+
 **API:**
 ```go
 client := llm.NewAnthropicClient(config, opts...)
@@ -13676,35 +13683,46 @@ validation rules, and S1-S9 e2e scenarios:
 ## Context Discovery Configuration
 
 Providers expose true model context lengths on their own endpoints (the
-built-in catalog only carries defaults). When enabled, meept runs a
-background discovery syncer — modeled on the pricing syncer — that
-fetches those values and fills context windows in memory. Discovery is
-**off by default**: when off, no syncer is constructed and no network
-traffic happens.
+built-in catalog and bundled `config/models.json5` only carry defaults).
+Meept runs a background discovery syncer — modeled on the pricing syncer —
+that fetches those values, persists them to a local SQLite database, and
+fills blank config values from it. Discovery is **on by default**; set
+`enabled: false` to opt out (no syncer is constructed, no network traffic,
+no database writes).
 
 ```json5
 llm: {
   context_discovery: {
-    enabled: false,                // master switch (default false)
+    enabled: true,                 // master switch (default true)
     interval: "6h",                // re-sync cadence (default 6h)
-    allow_context_override: false  // discovered values may replace non-zero catalog values
+    allow_context_override: true   // discovered values may replace built-in/bundled defaults
   }
 }
 ```
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `enabled` | bool | `false` | Turn discovery on. Off = zero behavior change. |
+| `enabled` | bool | `true` | Turn discovery on. Off = zero network traffic and zero database writes. |
 | `interval` | duration | `6h` | Re-sync cadence. Zero or negative reverts to the default (deliberately slow — the OpenRouter fetch shares the pricing sync's politeness budget). |
-| `allow_context_override` | bool | `false` | Let a discovered value replace a non-zero catalog context value. Explicit `context_limit` in models.json5 always wins regardless of this flag. |
+| `allow_context_override` | bool | `true` | Let a discovered value replace a non-explicit built-in/bundled default context limit. An explicit `context_limit` in the user's `models.json5` always wins regardless of this flag. |
 
 **Precedence** (highest wins):
 
 ```
-1. models.json5 explicit context_limit (authoritative when set)
-2. discovered value (when allow_context_override OR catalog value is 0)
-3. catalog default
+1. explicit user models.json5 value (always wins)
+2. discovered metadata stored in the database
+3. bundled/built-in default (config/models.json5 default or static catalog)
 ```
+
+**Persistence and backfill:** discovered values are stored in
+`$MEEPT_HOME/model_metadata.db` (SQLite table `model_metadata`, keyed by
+`provider/model`). The daemon loads stored rows at boot even when `enabled`
+is false, so values detected earlier survive restarts and provider outages.
+A blank config value is backfilled at runtime from the database; the user's
+`models.json5` file is never rewritten. The models settings surface
+(`GET /api/v1/config/models/structured`) reports the effective
+`context_limit` and its source (`config`, `discovered`, `catalog`,
+`unknown`) per model, and the settings hub shows it in the provider rows.
 
 **Provider exposure:**
 
@@ -13713,12 +13731,16 @@ llm: {
 | Ollama | yes | `/api/show` (per model) |
 | LM Studio | yes | `/api/v0/models` (`max_context_length`) |
 | llama.cpp (`local-models`) | yes | `/props` (one `n_ctx` per server, applied to all its models) |
+| vLLM | yes | `/v1/models` (`max_model_len`) |
+| llama-server | yes | `/v1/models` ids + `/props` (`n_ctx` per server) |
 | OpenRouter | yes | `/api/v1/models` (`context_length`) |
-| OpenAI | never | — (catalog stays the source) |
-| Anthropic | never | — (catalog stays the source) |
+| OpenAI | never | — (config/catalog stays the source) |
+| Anthropic | never | — (config/catalog stays the source) |
 
-Discovery updates the resolver's model set and the display catalog (the
-TUI model picker) in memory only — your models.json5 is never rewritten.
+Only providers configured in the effective `models.json5` are queried; an
+unconfigured provider is skipped (no failed-request noise). Discovery
+updates the resolver's model set, the display catalog (the TUI model
+picker) and the database.
 
 **Verifying it works:** watch the platform log for `Context discovery
 enabled` (startup, includes `interval` and `allow_context_override`),
@@ -13832,10 +13854,10 @@ Studio's REST v0 layer (`/api/v0/models`). A loaded model's
 `context_length` wins over the entry's `max_context_length`; models that
 expose neither are registered with context `0`.
 
-**Context length:** an explicit `context_limit` in models.json5 always
-wins; a discovered value otherwise fills models with context `0` (and can
-replace catalog values when `allow_context_override` is enabled — see
-[tree 05 leaf 01's precedence](../../internal/llm/context_discovery.go)).
+**Context length:** an explicit user `context_limit` in models.json5 always
+wins; a discovered value (persisted in `$MEEPT_HOME/model_metadata.db`)
+otherwise fills a blank config value and replaces built-in/catalog defaults —
+see [Context Discovery Configuration](#context-discovery-configuration).
 
 **Tools:** the endpoint advertises `tools` support (it accepts the
 OpenAI wire format), but whether a specific loaded model can actually
@@ -25785,6 +25807,27 @@ Only the explicit web-dev targets (`make gui-web-run` / `make gui-dev-server`)
 embed the key, because a browser cannot read the local file; the pairing code
 is never logged at info level.
 
+### Connection status window (top-bar chip)
+
+The top bar carries a `connected` / `connecting` / `disconnected` chip
+(`ui/flutter_ui/lib/features/home/widgets/gui_topbar.dart`). Clicking it
+opens the state-aware connection window (`connection_status.dart`,
+`ConnectionStatusDialog`):
+
+- **disconnected**: the target address, failed-attempt count, last attempt
+  time, diagnosis tag and last failure detail, with `connect` and `close`.
+- **connecting**: the target address, attempt number, next-retry countdown,
+  last attempt and last failure detail, with `retry` (resets the backoff and
+  tries immediately) and `close`.
+- **connected**: the daemon address, live connection duration, daemon
+  service info (state, pid, uptime, version, tls fingerprint,
+  certificate), every configured MCP server with its runtime state and
+  error count, and a `pair another client` section: `generate pairing code`
+  calls `POST /api/v1/setup/pair/code` and shows the one-time code, its
+  local expiry time, the instance URL and TLS fingerprint, plus a copy
+  button. Daemon errors (for example a 403 local-plane-only refusal) render
+  inline. Actions: `disconnect` and `close`.
+
 ## Surfaces
 
 ### Status bar
@@ -25863,11 +25906,30 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 `/settings` renders inside the rail shell (`ui/flutter_ui/lib/features/settings/settings_page.dart` -> `settings_hub.dart`, wrapped in `ToolPanelShell`), so the rail, top bar and footer stay mounted. It replaces the retired single-scroll settings panel (legacy `settings_panel.dart` stays in the tree but is unmounted).
 
-- Left list: 10 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `config files`, `users` (daemon).
+- Left list: 13 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `models`, `mcp servers`, `config files`, `users`, `setup` (daemon).
 - Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `session aging` reads and writes the daemon main config through `GET`/`POST /api/v1/config/main`; `users` is read-only status.
 - Tooltips: every row and its control carry plain-words help (`InfoTip` + `Tooltip` in `settings_row.dart`).
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
+
+#### Models and MCP sections
+
+- `models` (daemon): edits the user `models.json5` through `GET`/`PUT
+  /api/v1/config/models/structured` — 19 model slots (chat/work models,
+  decision/safety slots, `disabled_providers`), `model_aliases`
+  (add/edit/delete; `null` deletes an alias), and a read-only provider
+  overview whose rows show each model's effective context limit and its
+  source (`config`, `discovered`, `catalog`, `unknown`) from `model_meta`.
+  Saving sends only the changed slots and aliases and reloads the daemon
+  models runtime without a restart; unsaved edits guard section switches
+  and exit.
+- `mcp servers` (daemon): lists configured MCP client servers from
+  `GET /api/v1/mcp/servers` (5 s poll), an enable switch
+  (`PUT .../enabled`, optimistic with revert), an add/edit dialog
+  (`POST /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}`), and a
+  delete with confirm (`DELETE /api/v1/mcp/servers/{name}`). Secret values
+  arrive masked as `***` and untouched lines are sent back verbatim so the
+  daemon restores the stored secrets.
 
 #### Palette editor
 
@@ -30375,30 +30437,55 @@ api_key_env = ""
 
 ## Context-Length Discovery
 
-When `llm.context_discovery.enabled` is true, meept runs a background
-syncer that asks each provider for its true model context lengths and
-merges them into the in-memory model catalog (see
+Context discovery is **on by default**: meept runs a background syncer that
+asks each configured provider for its true model context lengths, persists
+them in `$MEEPT_HOME/model_metadata.db`, and fills blank config values (see
 [LLM Configuration](../configuration/llm.md#context-discovery-configuration)
-for the config block and precedence rule).
+for the config block and the precedence rule: explicit user `models.json5`
+value > discovered database value > bundled/built-in default).
 
-- **What runs:** one fetcher per provider that exposes context length —
-  Ollama (`/api/show`), LM Studio (`/v1/models` for ids +
+- **What runs:** one fetcher per configured provider that exposes context
+  length — Ollama (`/api/show`), LM Studio (`/v1/models` for ids +
   `/api/v0/models` for `max_context_length`), llama.cpp `local-models`
-  (`/props`), and OpenRouter (the same `/api/v1/models` fetch the pricing
+  (`/props`), vLLM (`/v1/models` `max_model_len`), llama-server (`/v1/models`
+  + `/props`), and OpenRouter (the same `/api/v1/models` fetch the pricing
   sync uses). OpenAI and Anthropic expose no context length and are never
-  queried.
+  queried. A provider not present in the effective `models.json5` is
+  skipped.
 - **When:** immediately at platform startup, then every re-sync tick
-  (`interval`, default 6h).
-- **What it changes:** in-memory context windows only — resolver model
-  entries and the TUI model picker's display catalog. Deltas are logged
-  as `context window updated` lines.
-- **What it never changes:** your models.json5. Explicit
-  `context_limit` values are always authoritative; nothing discovered is
-  written back to any config file.
+  (`interval`, default 6h). Stored rows load at boot even with
+  `enabled: false`, so earlier discoveries survive restarts.
+- **What it changes:** the resolver's model sets, the TUI model picker's
+  display catalog, and the `model_metadata` table in
+  `$MEEPT_HOME/model_metadata.db`. Deltas are logged as
+  `context window updated` lines.
+- **What it never changes:** your models.json5. Explicit `context_limit`
+  values are always authoritative; nothing discovered is written back to
+  any config file. `GET /api/v1/config/models/structured` reports each
+  model's effective `context_limit` and `context_source`
+  (`config`/`discovered`/`catalog`/`unknown`).
 - **Where LM Studio models come from:** LM Studio ships no static
   catalog — discovered models are registered from its OpenAI-compatible
   `/v1/models` list as `lmstudio/<id>` entries, with context lengths from
   `/api/v0/models`. The model list is whatever that machine has loaded.
+
+## Models Configuration Hot Reload
+
+Model configuration edits apply without restarting the daemon:
+
+- Saving the user `models.json5` through `PUT /api/v1/config/models/structured`
+  (structured settings), `POST /api/v1/config/models` (raw editor) or a
+  SIGHUP (`config.reload`) re-reads the bundled + user models config and
+  re-applies it in place: the LLM resolver (slots, aliases, model sets),
+  the ProviderManager pool, the slot clients (classifier, summarizer,
+  extract, memory, planner, critic, transcript), classification token caps
+  and the classifier failover alias, ChatHandler slot snapshots, the
+  reasoning default-model handler, the ContextDiscovery provider endpoints,
+  and the llama-swap routing config.
+- A failed load or reload returns an error to the caller (HTTP 500 on the
+  structured and raw saves) and leaves the running config untouched.
+- A `classifier_model` change updates the classifier failover alias name;
+  an empty value falls back to the documented `classifier` default.
 
 ## Adaptive 429 Pacing
 
@@ -42279,10 +42366,11 @@ Each configured server has a runtime state tracked in memory (resets on platform
 
 The catalog is reachable from several surfaces:
 
-- RPC: `mcp.list` returns all `ServerStatusEntry` items; `mcp.set_enabled` toggles one server.
-- HTTP: `GET /api/v1/mcp/servers` and `PUT /api/v1/mcp/servers/{name}/enabled` (see [http-api reference](../reference/http-api.md)).
+- RPC: `mcp.list` returns all `ServerStatusEntry` items; `mcp.set_enabled` toggles one server; `mcp.create`, `mcp.update` and `mcp.delete` add, replace and remove entries (updates restore `***`-masked secrets from disk and reload the manager; create is 409 on a duplicate name).
+- HTTP: `GET /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}/enabled`, `POST /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}`, `DELETE /api/v1/mcp/servers/{name}` (see [http-api reference](../reference/http-api.md)).
 - Config editor: `meept config` → "mcp servers" section.
 - Menubar: settings → tools tab.
+- GUI: settings → `mcp servers` section (list with enable toggle and state, add/edit dialog, delete with confirm; secrets stay masked as `***`).
 
 ### Agent-Tool Matching
 - Agents declare required capabilities
@@ -105098,8 +105186,10 @@ Returns counters for summarization failures, dropped messages, compaction events
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config (full replace) |
 | PATCH | `/api/v1/config/client` | Merge-patch client config (RFC 7396) |
-| GET | `/api/v1/config/models` | Get models config |
-| POST | `/api/v1/config/models` | Save models config |
+| GET | `/api/v1/config/models` | Get models config (raw JSON5 text) |
+| POST | `/api/v1/config/models` | Save models config (raw text; triggers the models runtime reload) |
+| GET | `/api/v1/config/models/structured` | Structured models view: `slots`, `aliases`, `providers` with per-model `model_meta` (`context_limit`, `context_source`, `max_output`) |
+| PUT | `/api/v1/config/models/structured` | Apply slot changes and alias upserts/deletes (`null` deletes an alias) to the user `models.json5`; triggers the models runtime reload; 400 on unknown slot key or wrong type |
 | GET | `/api/v1/config/menubar` | Get menubar config |
 | POST | `/api/v1/config/menubar` | Save menubar config |
 | POST | `/api/v1/config/normalize` | Normalize JSON5 config content |
@@ -105121,6 +105211,21 @@ non-loopback address, a remote GUI gets 403 on the read (the GUI's
 multi-user probe reports "could not load daemon config", and the meept.json5
 editor was already write-blocked remotely). Same-host clients — the GUI
 whether web or desktop, the CLI, and local tools — are unaffected.
+
+**Models config and hot reload.** `POST /api/v1/config/models` writes the
+raw JSON5 text; `PUT /api/v1/config/models/structured` applies a structured
+change (slots + `model_aliases` upserts, `null` deletes an alias) to the
+user `models.json5` through a raw-AST patch that never expands `${VAR}`
+placeholders. Both reply with the effective model state and trigger the
+daemon's models runtime reload (`Daemon.ReloadModelsConfig`); if the reload
+fails the response is a 500 and the running config is unchanged. The
+structured GET payload is `{"slots": {...}, "aliases": {...}, "providers":
+[{"name", "api", "base_url", "default_model", "no_auth", "has_api_key",
+"disabled", "models": [...], "model_meta": {"<model>": {"context_limit",
+"context_source", "max_output"}}}]}`; provider API keys are never returned
+(only `has_api_key`), and `context_source` is one of `config`, `discovered`,
+`catalog`, `unknown` (explicit user config > discovered metadata >
+built-in default).
 
 ### Agents
 
@@ -105495,6 +105600,9 @@ When enabled, the WebSocket handler subscribes to the message bus and broadcasts
 | GET | `/mcp/sse` | MCP Server-Sent Events stream | `mcp: true` |
 | GET | `/api/v1/mcp/servers` | List configured MCP client servers + runtime stats | — |
 | PUT | `/api/v1/mcp/servers/{name}/enabled` | Toggle a client server's enabled flag | — |
+| POST | `/api/v1/mcp/servers` | Create a client MCP server entry (`{"config": {...}}`) | — |
+| PUT | `/api/v1/mcp/servers/{name}` | Replace a client MCP server entry (mask-aware update) | — |
+| DELETE | `/api/v1/mcp/servers/{name}` | Delete a client MCP server entry | — |
 | GET | `/api/v1/acp/agents` | List ACP client agents + live session state | — |
 | GET | `/api/v1/acp/permissions` | List pending ACP human-relay permission requests | — |
 | POST | `/api/v1/acp/permissions/resolve` | Answer an ACP permission request (`{id, decision}`) | — |
@@ -105543,6 +105651,9 @@ These endpoints manage meept's own MCP *client* catalog (the servers meept launc
 |--------|------|-------------|
 | GET | `/api/v1/mcp/servers` | List all configured MCP servers with runtime state and stats |
 | PUT | `/api/v1/mcp/servers/{name}/enabled` | Toggle a server's enabled flag (persists atomically + reloads manager) |
+| POST | `/api/v1/mcp/servers` | Create a server entry (`{"config": {...}}`); 409 when the name exists, 400 on invalid name/type/command/url |
+| PUT | `/api/v1/mcp/servers/{name}` | Replace a server entry; `***`-masked secret values restore the stored on-disk values; 404 unknown name |
+| DELETE | `/api/v1/mcp/servers/{name}` | Delete a server entry; 404 unknown name |
 
 **List Servers:**
 ```bash
@@ -105582,6 +105693,22 @@ curl -X PUT http://localhost:8081/api/v1/mcp/servers/github/enabled \
 Response: the updated `ServerStatusEntry` for that server.
 
 The handler reads the on-disk config fresh, mutates only the named entry's `Enabled` field, writes the file atomically (temp file + rename), then triggers `Manager.Reload`. Lost-update is avoided because the on-disk file — not a cached copy — is the source of truth for the write.
+
+**Create, Update, Delete:**
+```bash
+curl -X POST http://localhost:8081/api/v1/mcp/servers \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"name": "files", "type": "stdio", "command": ["npx", "-y", "server-files"], "enabled": true}}'
+curl -X PUT http://localhost:8081/api/v1/mcp/servers/files \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"description": "local files"}}'
+curl -X DELETE http://localhost:8081/api/v1/mcp/servers/files
+```
+
+- `POST` creates the entry. `type` is `stdio` (needs `command`) or `http` (needs `url`); an empty type is inferred from whichever is present. Name must be non-empty with no whitespace or `/`.
+- `PUT` replaces the entry named in the path. Any secret-bearing value equal to the mask sentinel `***` (env/header values by key, command argv tokens by index, URL userinfo) restores the stored on-disk value, so a masked round-trip never overwrites a real secret. `{"config": ...}` carries the same `ServerConfig` fields as the list response.
+- `DELETE` removes the entry.
+- Every write loads the on-disk config through the placeholder-preserving lane (`${VAR}` placeholders survive), saves atomically, reloads the MCP manager and best-effort re-syncs MCP tools. Replies are masked like the list endpoint (header/env values `***`). The RPC surface carries the same operations as `mcp.create`, `mcp.update` and `mcp.delete`.
 
 ### ACP Client Agents
 
@@ -106983,6 +107110,24 @@ Each model entry supports these fields:
 | `extended_thinking` | Chain-of-thought reasoning |
 | `image` | Image generation |
 | `video` | Video generation |
+
+## Hot Reload and Auto-Detected Metadata
+
+- **Hot reload:** saving `models.json5` (structured settings via
+  `PUT /api/v1/config/models/structured`, raw editor via
+  `POST /api/v1/config/models`, or SIGHUP / `config.reload`) applies the new
+  slots, aliases, providers and model entries to the running daemon without a
+  restart: the resolver, ProviderManager pool, slot clients, classification
+  token caps and classifier failover alias, ChatHandler slot snapshots, the
+  reasoning default-model handler, discovery endpoints and llama-swap routing
+  all re-read the new config. A failed reload returns an error and leaves the
+  running config untouched.
+- **Auto-detected metadata:** context discovery is on by default. Detected
+  context lengths are stored in `$MEEPT_HOME/model_metadata.db` and fill blank
+  config values at runtime; an explicit user `context_limit` always wins.
+  Precedence: explicit user `models.json5` value > discovered database value
+  > bundled/built-in default. See
+  [LLM Configuration](../configuration/llm.md#context-discovery-configuration).
 
 ## Model Aliases
 

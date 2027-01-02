@@ -30,6 +30,15 @@ type ListJobsResponse struct {
 	LastError *string `json:"last_error,omitempty"`
 	RunCount int32 `json:"run_count"`
 	IsRunning bool `json:"is_running"`
+	// Additive C5 fields (omitempty: legacy consumers see byte-identical
+	Type *string `json:"type,omitempty"`
+	Timing map[string]interface{} `json:"timing,omitempty"`
+	OneShotFailed *bool `json:"one_shot_failed,omitempty"`
+	Target map[string]interface{} `json:"target,omitempty"`
+	LastRunSessionId *string `json:"last_run_session_id,omitempty"`
+	FloorEndsAt NullableString `json:"floor_ends_at,omitempty"`
+	FloorSeconds *int32 `json:"floor_seconds,omitempty"`
+	Config map[string]interface{} `json:"config,omitempty"`
 }
 
 type _ListJobsResponse ListJobsResponse
@@ -317,6 +326,275 @@ func (o *ListJobsResponse) SetIsRunning(v bool) {
 	o.IsRunning = v
 }
 
+// GetType returns the Type field value if set, zero value otherwise.
+func (o *ListJobsResponse) GetType() string {
+	if o == nil || IsNil(o.Type) {
+		var ret string
+		return ret
+	}
+	return *o.Type
+}
+
+// GetTypeOk returns a tuple with the Type field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ListJobsResponse) GetTypeOk() (*string, bool) {
+	if o == nil || IsNil(o.Type) {
+		return nil, false
+	}
+	return o.Type, true
+}
+
+// HasType returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasType() bool {
+	if o != nil && !IsNil(o.Type) {
+		return true
+	}
+
+	return false
+}
+
+// SetType gets a reference to the given string and assigns it to the Type field.
+func (o *ListJobsResponse) SetType(v string) {
+	o.Type = &v
+}
+
+// GetTiming returns the Timing field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListJobsResponse) GetTiming() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Timing
+}
+
+// GetTimingOk returns a tuple with the Timing field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListJobsResponse) GetTimingOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Timing) {
+		return map[string]interface{}{}, false
+	}
+	return o.Timing, true
+}
+
+// HasTiming returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasTiming() bool {
+	if o != nil && !IsNil(o.Timing) {
+		return true
+	}
+
+	return false
+}
+
+// SetTiming gets a reference to the given map[string]interface{} and assigns it to the Timing field.
+func (o *ListJobsResponse) SetTiming(v map[string]interface{}) {
+	o.Timing = v
+}
+
+// GetOneShotFailed returns the OneShotFailed field value if set, zero value otherwise.
+func (o *ListJobsResponse) GetOneShotFailed() bool {
+	if o == nil || IsNil(o.OneShotFailed) {
+		var ret bool
+		return ret
+	}
+	return *o.OneShotFailed
+}
+
+// GetOneShotFailedOk returns a tuple with the OneShotFailed field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ListJobsResponse) GetOneShotFailedOk() (*bool, bool) {
+	if o == nil || IsNil(o.OneShotFailed) {
+		return nil, false
+	}
+	return o.OneShotFailed, true
+}
+
+// HasOneShotFailed returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasOneShotFailed() bool {
+	if o != nil && !IsNil(o.OneShotFailed) {
+		return true
+	}
+
+	return false
+}
+
+// SetOneShotFailed gets a reference to the given bool and assigns it to the OneShotFailed field.
+func (o *ListJobsResponse) SetOneShotFailed(v bool) {
+	o.OneShotFailed = &v
+}
+
+// GetTarget returns the Target field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListJobsResponse) GetTarget() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Target
+}
+
+// GetTargetOk returns a tuple with the Target field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListJobsResponse) GetTargetOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Target) {
+		return map[string]interface{}{}, false
+	}
+	return o.Target, true
+}
+
+// HasTarget returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasTarget() bool {
+	if o != nil && !IsNil(o.Target) {
+		return true
+	}
+
+	return false
+}
+
+// SetTarget gets a reference to the given map[string]interface{} and assigns it to the Target field.
+func (o *ListJobsResponse) SetTarget(v map[string]interface{}) {
+	o.Target = v
+}
+
+// GetLastRunSessionId returns the LastRunSessionId field value if set, zero value otherwise.
+func (o *ListJobsResponse) GetLastRunSessionId() string {
+	if o == nil || IsNil(o.LastRunSessionId) {
+		var ret string
+		return ret
+	}
+	return *o.LastRunSessionId
+}
+
+// GetLastRunSessionIdOk returns a tuple with the LastRunSessionId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ListJobsResponse) GetLastRunSessionIdOk() (*string, bool) {
+	if o == nil || IsNil(o.LastRunSessionId) {
+		return nil, false
+	}
+	return o.LastRunSessionId, true
+}
+
+// HasLastRunSessionId returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasLastRunSessionId() bool {
+	if o != nil && !IsNil(o.LastRunSessionId) {
+		return true
+	}
+
+	return false
+}
+
+// SetLastRunSessionId gets a reference to the given string and assigns it to the LastRunSessionId field.
+func (o *ListJobsResponse) SetLastRunSessionId(v string) {
+	o.LastRunSessionId = &v
+}
+
+// GetFloorEndsAt returns the FloorEndsAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListJobsResponse) GetFloorEndsAt() string {
+	if o == nil || IsNil(o.FloorEndsAt.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.FloorEndsAt.Get()
+}
+
+// GetFloorEndsAtOk returns a tuple with the FloorEndsAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListJobsResponse) GetFloorEndsAtOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.FloorEndsAt.Get(), o.FloorEndsAt.IsSet()
+}
+
+// HasFloorEndsAt returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasFloorEndsAt() bool {
+	if o != nil && o.FloorEndsAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetFloorEndsAt gets a reference to the given NullableString and assigns it to the FloorEndsAt field.
+func (o *ListJobsResponse) SetFloorEndsAt(v string) {
+	o.FloorEndsAt.Set(&v)
+}
+// SetFloorEndsAtNil sets the value for FloorEndsAt to be an explicit nil
+func (o *ListJobsResponse) SetFloorEndsAtNil() {
+	o.FloorEndsAt.Set(nil)
+}
+
+// UnsetFloorEndsAt ensures that no value is present for FloorEndsAt, not even an explicit nil
+func (o *ListJobsResponse) UnsetFloorEndsAt() {
+	o.FloorEndsAt.Unset()
+}
+
+// GetFloorSeconds returns the FloorSeconds field value if set, zero value otherwise.
+func (o *ListJobsResponse) GetFloorSeconds() int32 {
+	if o == nil || IsNil(o.FloorSeconds) {
+		var ret int32
+		return ret
+	}
+	return *o.FloorSeconds
+}
+
+// GetFloorSecondsOk returns a tuple with the FloorSeconds field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ListJobsResponse) GetFloorSecondsOk() (*int32, bool) {
+	if o == nil || IsNil(o.FloorSeconds) {
+		return nil, false
+	}
+	return o.FloorSeconds, true
+}
+
+// HasFloorSeconds returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasFloorSeconds() bool {
+	if o != nil && !IsNil(o.FloorSeconds) {
+		return true
+	}
+
+	return false
+}
+
+// SetFloorSeconds gets a reference to the given int32 and assigns it to the FloorSeconds field.
+func (o *ListJobsResponse) SetFloorSeconds(v int32) {
+	o.FloorSeconds = &v
+}
+
+// GetConfig returns the Config field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListJobsResponse) GetConfig() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Config
+}
+
+// GetConfigOk returns a tuple with the Config field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListJobsResponse) GetConfigOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Config) {
+		return map[string]interface{}{}, false
+	}
+	return o.Config, true
+}
+
+// HasConfig returns a boolean if a field has been set.
+func (o *ListJobsResponse) HasConfig() bool {
+	if o != nil && !IsNil(o.Config) {
+		return true
+	}
+
+	return false
+}
+
+// SetConfig gets a reference to the given map[string]interface{} and assigns it to the Config field.
+func (o *ListJobsResponse) SetConfig(v map[string]interface{}) {
+	o.Config = v
+}
+
 func (o ListJobsResponse) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -342,6 +620,30 @@ func (o ListJobsResponse) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["run_count"] = o.RunCount
 	toSerialize["is_running"] = o.IsRunning
+	if !IsNil(o.Type) {
+		toSerialize["type"] = o.Type
+	}
+	if o.Timing != nil {
+		toSerialize["timing"] = o.Timing
+	}
+	if !IsNil(o.OneShotFailed) {
+		toSerialize["one_shot_failed"] = o.OneShotFailed
+	}
+	if o.Target != nil {
+		toSerialize["target"] = o.Target
+	}
+	if !IsNil(o.LastRunSessionId) {
+		toSerialize["last_run_session_id"] = o.LastRunSessionId
+	}
+	if o.FloorEndsAt.IsSet() {
+		toSerialize["floor_ends_at"] = o.FloorEndsAt.Get()
+	}
+	if !IsNil(o.FloorSeconds) {
+		toSerialize["floor_seconds"] = o.FloorSeconds
+	}
+	if o.Config != nil {
+		toSerialize["config"] = o.Config
+	}
 	return toSerialize, nil
 }
 

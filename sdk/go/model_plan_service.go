@@ -21,6 +21,8 @@ var _ MappedNullable = &PlanService{}
 type PlanService struct {
 	Manager map[string]interface{} `json:"manager,omitempty"`
 	Store map[string]interface{} `json:"store,omitempty"`
+	FallbackManager map[string]interface{} `json:"fallbackManager,omitempty"`
+	FallbackStore map[string]interface{} `json:"fallbackStore,omitempty"`
 }
 
 // NewPlanService instantiates a new PlanService object
@@ -105,6 +107,71 @@ func (o *PlanService) SetStore(v map[string]interface{}) {
 	o.Store = v
 }
 
+// GetFallbackManager returns the FallbackManager field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *PlanService) GetFallbackManager() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.FallbackManager
+}
+
+// GetFallbackManagerOk returns a tuple with the FallbackManager field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlanService) GetFallbackManagerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.FallbackManager) {
+		return map[string]interface{}{}, false
+	}
+	return o.FallbackManager, true
+}
+
+// HasFallbackManager returns a boolean if a field has been set.
+func (o *PlanService) HasFallbackManager() bool {
+	if o != nil && !IsNil(o.FallbackManager) {
+		return true
+	}
+
+	return false
+}
+
+// SetFallbackManager gets a reference to the given map[string]interface{} and assigns it to the FallbackManager field.
+func (o *PlanService) SetFallbackManager(v map[string]interface{}) {
+	o.FallbackManager = v
+}
+
+// GetFallbackStore returns the FallbackStore field value if set, zero value otherwise.
+func (o *PlanService) GetFallbackStore() map[string]interface{} {
+	if o == nil || IsNil(o.FallbackStore) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.FallbackStore
+}
+
+// GetFallbackStoreOk returns a tuple with the FallbackStore field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlanService) GetFallbackStoreOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.FallbackStore) {
+		return map[string]interface{}{}, false
+	}
+	return o.FallbackStore, true
+}
+
+// HasFallbackStore returns a boolean if a field has been set.
+func (o *PlanService) HasFallbackStore() bool {
+	if o != nil && !IsNil(o.FallbackStore) {
+		return true
+	}
+
+	return false
+}
+
+// SetFallbackStore gets a reference to the given map[string]interface{} and assigns it to the FallbackStore field.
+func (o *PlanService) SetFallbackStore(v map[string]interface{}) {
+	o.FallbackStore = v
+}
+
 func (o PlanService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -120,6 +187,12 @@ func (o PlanService) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Store) {
 		toSerialize["store"] = o.Store
+	}
+	if o.FallbackManager != nil {
+		toSerialize["fallbackManager"] = o.FallbackManager
+	}
+	if !IsNil(o.FallbackStore) {
+		toSerialize["fallbackStore"] = o.FallbackStore
 	}
 	return toSerialize, nil
 }

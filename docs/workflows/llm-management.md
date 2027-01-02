@@ -181,30 +181,55 @@ api_key_env = ""
 
 ## Context-Length Discovery
 
-When `llm.context_discovery.enabled` is true, meept runs a background
-syncer that asks each provider for its true model context lengths and
-merges them into the in-memory model catalog (see
+Context discovery is **on by default**: meept runs a background syncer that
+asks each configured provider for its true model context lengths, persists
+them in `$MEEPT_HOME/model_metadata.db`, and fills blank config values (see
 [LLM Configuration](../configuration/llm.md#context-discovery-configuration)
-for the config block and precedence rule).
+for the config block and the precedence rule: explicit user `models.json5`
+value > discovered database value > bundled/built-in default).
 
-- **What runs:** one fetcher per provider that exposes context length —
-  Ollama (`/api/show`), LM Studio (`/v1/models` for ids +
+- **What runs:** one fetcher per configured provider that exposes context
+  length — Ollama (`/api/show`), LM Studio (`/v1/models` for ids +
   `/api/v0/models` for `max_context_length`), llama.cpp `local-models`
-  (`/props`), and OpenRouter (the same `/api/v1/models` fetch the pricing
+  (`/props`), vLLM (`/v1/models` `max_model_len`), llama-server (`/v1/models`
+  + `/props`), and OpenRouter (the same `/api/v1/models` fetch the pricing
   sync uses). OpenAI and Anthropic expose no context length and are never
-  queried.
+  queried. A provider not present in the effective `models.json5` is
+  skipped.
 - **When:** immediately at platform startup, then every re-sync tick
-  (`interval`, default 6h).
-- **What it changes:** in-memory context windows only — resolver model
-  entries and the TUI model picker's display catalog. Deltas are logged
-  as `context window updated` lines.
-- **What it never changes:** your models.json5. Explicit
-  `context_limit` values are always authoritative; nothing discovered is
-  written back to any config file.
+  (`interval`, default 6h). Stored rows load at boot even with
+  `enabled: false`, so earlier discoveries survive restarts.
+- **What it changes:** the resolver's model sets, the TUI model picker's
+  display catalog, and the `model_metadata` table in
+  `$MEEPT_HOME/model_metadata.db`. Deltas are logged as
+  `context window updated` lines.
+- **What it never changes:** your models.json5. Explicit `context_limit`
+  values are always authoritative; nothing discovered is written back to
+  any config file. `GET /api/v1/config/models/structured` reports each
+  model's effective `context_limit` and `context_source`
+  (`config`/`discovered`/`catalog`/`unknown`).
 - **Where LM Studio models come from:** LM Studio ships no static
   catalog — discovered models are registered from its OpenAI-compatible
   `/v1/models` list as `lmstudio/<id>` entries, with context lengths from
   `/api/v0/models`. The model list is whatever that machine has loaded.
+
+## Models Configuration Hot Reload
+
+Model configuration edits apply without restarting the daemon:
+
+- Saving the user `models.json5` through `PUT /api/v1/config/models/structured`
+  (structured settings), `POST /api/v1/config/models` (raw editor) or a
+  SIGHUP (`config.reload`) re-reads the bundled + user models config and
+  re-applies it in place: the LLM resolver (slots, aliases, model sets),
+  the ProviderManager pool, the slot clients (classifier, summarizer,
+  extract, memory, planner, critic, transcript), classification token caps
+  and the classifier failover alias, ChatHandler slot snapshots, the
+  reasoning default-model handler, the ContextDiscovery provider endpoints,
+  and the llama-swap routing config.
+- A failed load or reload returns an error to the caller (HTTP 500 on the
+  structured and raw saves) and leaves the running config untouched.
+- A `classifier_model` change updates the classifier failover alias name;
+  an empty value falls back to the documented `classifier` default.
 
 ## Adaptive 429 Pacing
 

@@ -86,23 +86,19 @@ class ShellJobConfigBuilder
 
   String? _args;
   String? get args => _$this._args;
-  set args(String? args) =>
-      _$this._args = args;
+  set args(String? args) => _$this._args = args;
 
   String? _workDir;
   String? get workDir => _$this._workDir;
-  set workDir(String? workDir) =>
-      _$this._workDir = workDir;
+  set workDir(String? workDir) => _$this._workDir = workDir;
 
   String? _env;
   String? get env => _$this._env;
-  set env(String? env) =>
-      _$this._env = env;
+  set env(String? env) => _$this._env = env;
 
   int? _timeoutSecs;
   int? get timeoutSecs => _$this._timeoutSecs;
-  set timeoutSecs(int? timeoutSecs) =>
-      _$this._timeoutSecs = timeoutSecs;
+  set timeoutSecs(int? timeoutSecs) => _$this._timeoutSecs = timeoutSecs;
 
   bool? _captureOutput;
   bool? get captureOutput => _$this._captureOutput;

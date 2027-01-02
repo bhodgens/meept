@@ -766,7 +766,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/steer', body: _toJson(req));
@@ -782,7 +782,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/followup', body: _toJson(req));

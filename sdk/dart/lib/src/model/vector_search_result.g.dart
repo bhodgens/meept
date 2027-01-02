@@ -87,8 +87,7 @@ class VectorSearchResultBuilder
 
   String? _metadata;
   String? get metadata => _$this._metadata;
-  set metadata(String? metadata) =>
-      _$this._metadata = metadata;
+  set metadata(String? metadata) => _$this._metadata = metadata;
 
   num? _relevanceScore;
   num? get relevanceScore => _$this._relevanceScore;

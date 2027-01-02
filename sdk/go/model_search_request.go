@@ -24,6 +24,10 @@ type SearchRequest struct {
 	Query string `json:"query"`
 	Scope *string `json:"scope,omitempty"`
 	Limit *int32 `json:"limit,omitempty"`
+	// Mode selects the message search index: \"\" (default word search) or
+	Mode *string `json:"mode,omitempty"`
+	// IncludeArchives opts into archive fan-out for session metadata and
+	IncludeArchives NullableBool `json:"include_archives,omitempty"`
 }
 
 type _SearchRequest SearchRequest
@@ -134,6 +138,80 @@ func (o *SearchRequest) SetLimit(v int32) {
 	o.Limit = &v
 }
 
+// GetMode returns the Mode field value if set, zero value otherwise.
+func (o *SearchRequest) GetMode() string {
+	if o == nil || IsNil(o.Mode) {
+		var ret string
+		return ret
+	}
+	return *o.Mode
+}
+
+// GetModeOk returns a tuple with the Mode field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SearchRequest) GetModeOk() (*string, bool) {
+	if o == nil || IsNil(o.Mode) {
+		return nil, false
+	}
+	return o.Mode, true
+}
+
+// HasMode returns a boolean if a field has been set.
+func (o *SearchRequest) HasMode() bool {
+	if o != nil && !IsNil(o.Mode) {
+		return true
+	}
+
+	return false
+}
+
+// SetMode gets a reference to the given string and assigns it to the Mode field.
+func (o *SearchRequest) SetMode(v string) {
+	o.Mode = &v
+}
+
+// GetIncludeArchives returns the IncludeArchives field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *SearchRequest) GetIncludeArchives() bool {
+	if o == nil || IsNil(o.IncludeArchives.Get()) {
+		var ret bool
+		return ret
+	}
+	return *o.IncludeArchives.Get()
+}
+
+// GetIncludeArchivesOk returns a tuple with the IncludeArchives field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *SearchRequest) GetIncludeArchivesOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.IncludeArchives.Get(), o.IncludeArchives.IsSet()
+}
+
+// HasIncludeArchives returns a boolean if a field has been set.
+func (o *SearchRequest) HasIncludeArchives() bool {
+	if o != nil && o.IncludeArchives.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetIncludeArchives gets a reference to the given NullableBool and assigns it to the IncludeArchives field.
+func (o *SearchRequest) SetIncludeArchives(v bool) {
+	o.IncludeArchives.Set(&v)
+}
+// SetIncludeArchivesNil sets the value for IncludeArchives to be an explicit nil
+func (o *SearchRequest) SetIncludeArchivesNil() {
+	o.IncludeArchives.Set(nil)
+}
+
+// UnsetIncludeArchives ensures that no value is present for IncludeArchives, not even an explicit nil
+func (o *SearchRequest) UnsetIncludeArchives() {
+	o.IncludeArchives.Unset()
+}
+
 func (o SearchRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -150,6 +228,12 @@ func (o SearchRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Limit) {
 		toSerialize["limit"] = o.Limit
+	}
+	if !IsNil(o.Mode) {
+		toSerialize["mode"] = o.Mode
+	}
+	if o.IncludeArchives.IsSet() {
+		toSerialize["include_archives"] = o.IncludeArchives.Get()
 	}
 	return toSerialize, nil
 }

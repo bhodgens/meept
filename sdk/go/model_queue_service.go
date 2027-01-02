@@ -20,6 +20,8 @@ var _ MappedNullable = &QueueService{}
 // QueueService struct for QueueService
 type QueueService struct {
 	Q map[string]interface{} `json:"q,omitempty"`
+	// sessions resolves the enqueue request's session_id for the interactive
+	Sessions map[string]interface{} `json:"sessions,omitempty"`
 }
 
 // NewQueueService instantiates a new QueueService object
@@ -71,6 +73,38 @@ func (o *QueueService) SetQ(v map[string]interface{}) {
 	o.Q = v
 }
 
+// GetSessions returns the Sessions field value if set, zero value otherwise.
+func (o *QueueService) GetSessions() map[string]interface{} {
+	if o == nil || IsNil(o.Sessions) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Sessions
+}
+
+// GetSessionsOk returns a tuple with the Sessions field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *QueueService) GetSessionsOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Sessions) {
+		return map[string]interface{}{}, false
+	}
+	return o.Sessions, true
+}
+
+// HasSessions returns a boolean if a field has been set.
+func (o *QueueService) HasSessions() bool {
+	if o != nil && !IsNil(o.Sessions) {
+		return true
+	}
+
+	return false
+}
+
+// SetSessions gets a reference to the given map[string]interface{} and assigns it to the Sessions field.
+func (o *QueueService) SetSessions(v map[string]interface{}) {
+	o.Sessions = v
+}
+
 func (o QueueService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -83,6 +117,9 @@ func (o QueueService) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Q) {
 		toSerialize["q"] = o.Q
+	}
+	if !IsNil(o.Sessions) {
+		toSerialize["sessions"] = o.Sessions
 	}
 	return toSerialize, nil
 }

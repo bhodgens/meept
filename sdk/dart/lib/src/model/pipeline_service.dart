@@ -3,7 +3,6 @@
 //
 
 // ignore_for_file: unused_element
-import 'package:built_value/json_object.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -12,13 +11,9 @@ part 'pipeline_service.g.dart';
 /// PipelineService
 ///
 /// Properties:
-/// * [mu] 
 /// * [pipelines] 
 @BuiltValue()
 abstract class PipelineService implements Built<PipelineService, PipelineServiceBuilder> {
-  @BuiltValueField(wireName: r'mu')
-  JsonObject? get mu;
-
   @BuiltValueField(wireName: r'pipelines')
   String? get pipelines;
 
@@ -45,13 +40,6 @@ class _$PipelineServiceSerializer implements PrimitiveSerializer<PipelineService
     PipelineService object, {
     FullType specifiedType = FullType.unspecified,
   }) sync* {
-    if (object.mu != null) {
-      yield r'mu';
-      yield serializers.serialize(
-        object.mu,
-        specifiedType: const FullType(JsonObject),
-      );
-    }
     if (object.pipelines != null) {
       yield r'pipelines';
       yield serializers.serialize(
@@ -82,13 +70,6 @@ class _$PipelineServiceSerializer implements PrimitiveSerializer<PipelineService
       final key = serializedList[i] as String;
       final value = serializedList[i + 1];
       switch (key) {
-        case r'mu':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType(JsonObject),
-          ) as JsonObject;
-          result.mu = valueDes;
-          break;
         case r'pipelines':
           final valueDes = serializers.deserialize(
             value,

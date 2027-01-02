@@ -213,6 +213,13 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   }
 
   Future<bool> _refreshOnce() async {
+    // Capture the previous payload BEFORE the first await. A refresh can be
+    // in flight when the notifier is disposed (teardown, or an armed tick that
+    // lands as the screen closes); reading `state` after an await then throws
+    // StateNotifier's "Tried to use OverwatchNotifier after `dispose` was
+    // called". The failed-leg branch below keeps this snapshot instead of
+    // re-reading `state`.
+    final previousResults = state.resultsByProject;
     state = state.copyWith(isLoading: true);
     var legFailed = false;
     String? lastError;
@@ -261,7 +268,7 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
       lastError = _describe(e);
       // Batch leg failed (404 on an older daemon, transient 429, ...):
       // keep every previous project payload rather than dropping cards.
-      for (final entry in state.resultsByProject.entries) {
+      for (final entry in previousResults.entries) {
         results[entry.key] = entry.value;
       }
     }

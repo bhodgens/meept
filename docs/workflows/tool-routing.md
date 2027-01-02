@@ -157,10 +157,11 @@ Each configured server has a runtime state tracked in memory (resets on platform
 
 The catalog is reachable from several surfaces:
 
-- RPC: `mcp.list` returns all `ServerStatusEntry` items; `mcp.set_enabled` toggles one server.
-- HTTP: `GET /api/v1/mcp/servers` and `PUT /api/v1/mcp/servers/{name}/enabled` (see [http-api reference](../reference/http-api.md)).
+- RPC: `mcp.list` returns all `ServerStatusEntry` items; `mcp.set_enabled` toggles one server; `mcp.create`, `mcp.update` and `mcp.delete` add, replace and remove entries (updates restore `***`-masked secrets from disk and reload the manager; create is 409 on a duplicate name).
+- HTTP: `GET /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}/enabled`, `POST /api/v1/mcp/servers`, `PUT /api/v1/mcp/servers/{name}`, `DELETE /api/v1/mcp/servers/{name}` (see [http-api reference](../reference/http-api.md)).
 - Config editor: `meept config` → "mcp servers" section.
 - Menubar: settings → tools tab.
+- GUI: settings → `mcp servers` section (list with enable toggle and state, add/edit dialog, delete with confirm; secrets stay masked as `***`).
 
 ### Agent-Tool Matching
 - Agents declare required capabilities

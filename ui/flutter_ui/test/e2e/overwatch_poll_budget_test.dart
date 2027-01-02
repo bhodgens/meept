@@ -84,6 +84,32 @@ class _BudgetAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Parks the /missions leg until [started] fires, then fails it — the shape a
+/// poll in flight takes when its container is disposed and the socket dies.
+class _ParkedAdapter implements HttpClientAdapter {
+  final Completer<void> _started = Completer<void>();
+  final Completer<void> _release = Completer<void>();
+
+  Future<void> get started => _started.future;
+  void release() {
+    if (!_release.isCompleted) _release.complete();
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!_started.isCompleted) _started.complete();
+    await _release.future;
+    throw DioException(requestOptions: options, type: DioExceptionType.unknown);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 SdkApiClient _clientWith(HttpClientAdapter adapter) {
   final client = SdkApiClient(
     host: '127.0.0.1',
@@ -146,6 +172,27 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 1600));
         expect(notifier.tickDelay, overwatchPollInterval);
         notifier.setPollingActive(false);
+      },
+    );
+
+    test(
+      'a refresh in flight when the notifier is disposed does not throw',
+      () async {
+        // The drawer's changes tab arms a 1s activation tick; under load that
+        // tick's poll can still be in flight when the container is disposed
+        // (test teardown or a closing screen). Before the fix the failed-leg
+        // branch read `state` after the await and threw "Tried to use
+        // OverwatchNotifier after dispose was called", which flaked
+        // gui_change_cards_feed_test under CPU contention.
+        final adapter = _ParkedAdapter();
+        final notifier = OverwatchNotifier(_clientWith(adapter));
+
+        final inFlight = notifier.refresh();
+        await adapter.started;
+        notifier.dispose();
+        adapter.release();
+
+        await expectLater(inFlight, completion(isFalse));
       },
     );
 

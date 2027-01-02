@@ -19,9 +19,7 @@ class _$VectorStoreRequest extends VectorStoreRequest {
       (VectorStoreRequestBuilder()..update(updates))._build();
 
   _$VectorStoreRequest._(
-      {required this.memoryId,
-      required this.content,
-      this.metadata})
+      {required this.memoryId, required this.content, this.metadata})
       : super._();
   @override
   VectorStoreRequest rebuild(
@@ -75,8 +73,7 @@ class VectorStoreRequestBuilder
 
   String? _metadata;
   String? get metadata => _$this._metadata;
-  set metadata(String? metadata) =>
-      _$this._metadata = metadata;
+  set metadata(String? metadata) => _$this._metadata = metadata;
 
   VectorStoreRequestBuilder() {
     VectorStoreRequest._defaults(this);

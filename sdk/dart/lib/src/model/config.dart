@@ -28,7 +28,6 @@ part 'config.g.dart';
 /// * [scheduler] 
 /// * [calendarClient] 
 /// * [daemonController] 
-/// * [runtimeManager] 
 /// * [workingDir] 
 /// * [pidFile] 
 /// * [stateDir] 
@@ -36,6 +35,17 @@ part 'config.g.dart';
 /// * [projectManager] 
 /// * [planManager] 
 /// * [planStore] 
+/// * [fallbackPlanManager] - FallbackPlanManager/FallbackPlanStore wire the evolver sink plan
+/// * [fallbackPlanStore] 
+/// * [runtimeManager] 
+/// * [chatTimeout] 
+/// * [uploadsDir] 
+/// * [uploadsMaxMB] 
+/// * [uploadsTypes] 
+/// * [employeeManager] 
+/// * [reflectionQueuePath] 
+/// * [promptDirs] - PromptDirs optionally supplies daemon-resolved prompt tier directories.
+/// * [searchArchives] - SearchArchives is the default include_archives posture for search
 @BuiltValue()
 abstract class Config implements Built<Config, ConfigBuilder> {
   @BuiltValueField(wireName: r'Bus')
@@ -86,9 +96,6 @@ abstract class Config implements Built<Config, ConfigBuilder> {
   @BuiltValueField(wireName: r'DaemonController')
   JsonObject? get daemonController;
 
-  @BuiltValueField(wireName: r'RuntimeManager')
-  JsonObject? get runtimeManager;
-
   @BuiltValueField(wireName: r'WorkingDir')
   String? get workingDir;
 
@@ -109,6 +116,42 @@ abstract class Config implements Built<Config, ConfigBuilder> {
 
   @BuiltValueField(wireName: r'PlanStore')
   JsonObject? get planStore;
+
+  /// FallbackPlanManager/FallbackPlanStore wire the evolver sink plan
+  @BuiltValueField(wireName: r'FallbackPlanManager')
+  JsonObject? get fallbackPlanManager;
+
+  @BuiltValueField(wireName: r'FallbackPlanStore')
+  JsonObject? get fallbackPlanStore;
+
+  @BuiltValueField(wireName: r'RuntimeManager')
+  JsonObject? get runtimeManager;
+
+  @BuiltValueField(wireName: r'ChatTimeout')
+  JsonObject? get chatTimeout;
+
+  @BuiltValueField(wireName: r'UploadsDir')
+  String? get uploadsDir;
+
+  @BuiltValueField(wireName: r'UploadsMaxMB')
+  int? get uploadsMaxMB;
+
+  @BuiltValueField(wireName: r'UploadsTypes')
+  String? get uploadsTypes;
+
+  @BuiltValueField(wireName: r'EmployeeManager')
+  JsonObject? get employeeManager;
+
+  @BuiltValueField(wireName: r'ReflectionQueuePath')
+  String? get reflectionQueuePath;
+
+  /// PromptDirs optionally supplies daemon-resolved prompt tier directories.
+  @BuiltValueField(wireName: r'PromptDirs')
+  JsonObject? get promptDirs;
+
+  /// SearchArchives is the default include_archives posture for search
+  @BuiltValueField(wireName: r'SearchArchives')
+  bool? get searchArchives;
 
   Config._();
 
@@ -245,13 +288,6 @@ class _$ConfigSerializer implements PrimitiveSerializer<Config> {
         specifiedType: const FullType(JsonObject),
       );
     }
-    if (object.runtimeManager != null) {
-      yield r'RuntimeManager';
-      yield serializers.serialize(
-        object.runtimeManager,
-        specifiedType: const FullType.nullable(JsonObject),
-      );
-    }
     if (object.workingDir != null) {
       yield r'WorkingDir';
       yield serializers.serialize(
@@ -299,6 +335,83 @@ class _$ConfigSerializer implements PrimitiveSerializer<Config> {
       yield serializers.serialize(
         object.planStore,
         specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.fallbackPlanManager != null) {
+      yield r'FallbackPlanManager';
+      yield serializers.serialize(
+        object.fallbackPlanManager,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.fallbackPlanStore != null) {
+      yield r'FallbackPlanStore';
+      yield serializers.serialize(
+        object.fallbackPlanStore,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.runtimeManager != null) {
+      yield r'RuntimeManager';
+      yield serializers.serialize(
+        object.runtimeManager,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.chatTimeout != null) {
+      yield r'ChatTimeout';
+      yield serializers.serialize(
+        object.chatTimeout,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.uploadsDir != null) {
+      yield r'UploadsDir';
+      yield serializers.serialize(
+        object.uploadsDir,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.uploadsMaxMB != null) {
+      yield r'UploadsMaxMB';
+      yield serializers.serialize(
+        object.uploadsMaxMB,
+        specifiedType: const FullType(int),
+      );
+    }
+    if (object.uploadsTypes != null) {
+      yield r'UploadsTypes';
+      yield serializers.serialize(
+        object.uploadsTypes,
+        specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.employeeManager != null) {
+      yield r'EmployeeManager';
+      yield serializers.serialize(
+        object.employeeManager,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.reflectionQueuePath != null) {
+      yield r'ReflectionQueuePath';
+      yield serializers.serialize(
+        object.reflectionQueuePath,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.promptDirs != null) {
+      yield r'PromptDirs';
+      yield serializers.serialize(
+        object.promptDirs,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.searchArchives != null) {
+      yield r'SearchArchives';
+      yield serializers.serialize(
+        object.searchArchives,
+        specifiedType: const FullType(bool),
       );
     }
   }
@@ -449,14 +562,6 @@ class _$ConfigSerializer implements PrimitiveSerializer<Config> {
           ) as JsonObject;
           result.daemonController = valueDes;
           break;
-        case r'RuntimeManager':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType.nullable(JsonObject),
-          ) as JsonObject?;
-          if (valueDes == null) continue;
-          result.runtimeManager = valueDes;
-          break;
         case r'WorkingDir':
           final valueDes = serializers.deserialize(
             value,
@@ -507,6 +612,86 @@ class _$ConfigSerializer implements PrimitiveSerializer<Config> {
             specifiedType: const FullType(JsonObject),
           ) as JsonObject;
           result.planStore = valueDes;
+          break;
+        case r'FallbackPlanManager':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.fallbackPlanManager = valueDes;
+          break;
+        case r'FallbackPlanStore':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.fallbackPlanStore = valueDes;
+          break;
+        case r'RuntimeManager':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.runtimeManager = valueDes;
+          break;
+        case r'ChatTimeout':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.chatTimeout = valueDes;
+          break;
+        case r'UploadsDir':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.uploadsDir = valueDes;
+          break;
+        case r'UploadsMaxMB':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(int),
+          ) as int;
+          result.uploadsMaxMB = valueDes;
+          break;
+        case r'UploadsTypes':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.uploadsTypes = valueDes;
+          break;
+        case r'EmployeeManager':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.employeeManager = valueDes;
+          break;
+        case r'ReflectionQueuePath':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.reflectionQueuePath = valueDes;
+          break;
+        case r'PromptDirs':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.promptDirs = valueDes;
+          break;
+        case r'SearchArchives':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.searchArchives = valueDes;
           break;
         default:
           unhandled.add(key);

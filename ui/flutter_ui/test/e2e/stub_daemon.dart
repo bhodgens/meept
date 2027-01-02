@@ -283,6 +283,9 @@ class StubDaemon {
   /// readers of this route.
   int _pendingChangesRequestCount = 0;
 
+  /// Total HTTP API requests routed (see [servedRequestCount]).
+  int _servedRequestCount = 0;
+
   /// Scripted accepted-change journal rows for
   /// GET /api/v1/changes/journal (bare array: id, session_id, file_path,
   /// post_sha, applied_at, change_ids, pre_image_size — the
@@ -550,6 +553,11 @@ class StubDaemon {
   /// Change ids rejected through POST /api/v1/pending-changes/{id}/reject.
   List<String> get rejectedChangeIds => List.unmodifiable(_rejectedChangeIds);
 
+  /// Total HTTP API requests routed to the stub (any method/path, ws
+  /// upgrades excluded). Tests wait for this counter to stop moving instead
+  /// of sleeping a fixed beat.
+  int get servedRequestCount => _servedRequestCount;
+
   /// Number of GET /api/v1/sessions/{id}/pending-changes requests served.
   int get pendingChangesRequestCount => _pendingChangesRequestCount;
 
@@ -659,6 +667,9 @@ class StubDaemon {
       if (req.method == 'GET' && path == '/ws') {
         return await _handleWs(req);
       }
+      // Every HTTP API request that reaches the stub, ws upgrades excluded —
+      // the quiet/idle signal tests wait on instead of fixed sleeps.
+      _servedRequestCount++;
       if (req.method == 'GET' && path == '/api/v1/sessions') {
         return _writeJson(req, 200, {
           'sessions': _sessions,

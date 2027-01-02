@@ -94,8 +94,7 @@ class TemplateInfoBuilder
 
   String? _path;
   String? get path => _$this._path;
-  set path(String? path) =>
-      _$this._path = path;
+  set path(String? path) => _$this._path = path;
 
   int? _priority;
   int? get priority => _$this._priority;
@@ -103,8 +102,7 @@ class TemplateInfoBuilder
 
   String? _body;
   String? get body => _$this._body;
-  set body(String? body) =>
-      _$this._body = body;
+  set body(String? body) => _$this._body = body;
 
   TemplateInfoBuilder() {
     TemplateInfo._defaults(this);
