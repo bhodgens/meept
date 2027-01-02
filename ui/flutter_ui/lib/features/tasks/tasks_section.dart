@@ -175,7 +175,9 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
     }
     // The desktop shell owns the initial task-list load; inside the iOS shell
     // nothing else seeds it, so load once when the provider is still empty.
-    if (ref.read(taskProvider).tasks.isEmpty) {
+    // Desktop platforms keep the old behaviour (the shell triggers the load;
+    // auto-loading here would flash the error branch in no-route e2e).
+    if (isIosPlatform && ref.read(taskProvider).tasks.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final state = ref.read(taskProvider);

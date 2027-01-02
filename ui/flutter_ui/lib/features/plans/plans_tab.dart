@@ -139,7 +139,9 @@ class _PlansTabState extends ConsumerState<PlansTab> {
               // collapses to list-first; the 400pt desktop detail pane is
               // only rendered alongside the table at desktop widths.
               if (constraints.maxWidth < kPlansCollapseWidth) {
-                return const _PlansCollapsedBody();
+                // Palette-repaint law: the body reads CyberpunkColors.*.
+                // ignore: prefer_const_constructors
+                return _PlansCollapsedBody();
               }
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,7 +187,9 @@ class _PlansCollapsedBody extends ConsumerWidget {
         ],
       );
     }
-    return const _CollapsedDetailPage();
+    // Palette-repaint law: the page reads CyberpunkColors.*.
+    // ignore: prefer_const_constructors
+    return _CollapsedDetailPage();
   }
 }
 
@@ -439,7 +443,9 @@ class _PlansTopbar extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              const _TotalsStrip(),
+              // Palette-repaint law: the strip reads CyberpunkColors.*.
+              // ignore: prefer_const_constructors
+              _TotalsStrip(),
             ],
           );
         }

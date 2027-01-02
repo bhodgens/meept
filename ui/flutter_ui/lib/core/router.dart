@@ -251,7 +251,10 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'intake',
       pageBuilder: (context, state) {
         return palettePage(
-          child: _shellOrIosPanel(title: 'intake', body: const IntakeTab()),
+          // Palette-repaint law: IntakeTab reads CyberpunkColors.*, so a const
+          // instance would freeze its colours.
+          // ignore: prefer_const_constructors
+          child: _shellOrIosPanel(title: 'intake', body: IntakeTab()),
         );
       },
     ),
@@ -417,7 +420,10 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/users',
       name: 'toolsUsers',
       builder: (context, state) {
-        return _live(_iosPanelOrDesktop('users', const _UsersToolPanel()));
+        // Palette-repaint law: _UsersToolPanel reads CyberpunkColors.*, so a
+        // const instance would freeze its colours.
+        // ignore: prefer_const_constructors
+        return _live(_iosPanelOrDesktop('users', _UsersToolPanel()));
       },
       onExit: guardRouteExit,
     ),
