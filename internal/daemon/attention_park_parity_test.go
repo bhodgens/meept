@@ -103,6 +103,36 @@ func parityComponents(t *testing.T, queueMode bool) (*Components, func()) {
 	return c, func() { _ = store.Close() }
 }
 
+// parityAttentionItem is the JSON projection of one attention feed item the
+// parity probes read. attention.list answers the typed rpc result envelope
+// (unexported from rpc), so the probes decode its wire shape.
+type parityAttentionItem struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	GoalID    string `json:"goal_id"`
+	CreatedAt string `json:"created_at"`
+}
+
+// parityAttentionItems projects an attention.list handler result onto the
+// feed's wire shape: {"items":[AttentionItem,...]}.
+func parityAttentionItems(t *testing.T, res any) []parityAttentionItem {
+	t.Helper()
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal attention.list result (%T): %v", res, err)
+	}
+	var env struct {
+		Items []parityAttentionItem `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("attention.list result = %T, want object with items: %v (%s)", res, err, raw)
+	}
+	if env.Items == nil {
+		t.Fatalf("attention.list result has no items array: %s", raw)
+	}
+	return env.Items
+}
+
 // parkedGateIDs calls attention.list (project_id "" = all-scope) through
 // the REAL rpc.Server dispatch and returns the goal ids of every
 // gate_approval item in the feed.
@@ -112,22 +142,7 @@ func parkedGateIDs(t *testing.T, srv *rpc.Server) []string {
 	if err != nil {
 		t.Fatalf("attention.list: %v", err)
 	}
-	obj, ok := res.(map[string]any)
-	if !ok {
-		t.Fatalf("attention.list result = %T, want object", res)
-	}
-	raw, err := json.Marshal(obj["items"])
-	if err != nil {
-		t.Fatalf("marshal items: %v", err)
-	}
-	var items []struct {
-		ID     string `json:"id"`
-		Kind   string `json:"kind"`
-		GoalID string `json:"goal_id"`
-	}
-	if err := json.Unmarshal(raw, &items); err != nil {
-		t.Fatalf("unmarshal items: %v (%s)", err, string(raw))
-	}
+	items := parityAttentionItems(t, res)
 	var out []string
 	for _, it := range items {
 		if it.Kind != rpc.AttentionKindGateApproval {
@@ -296,15 +311,7 @@ func TestAttentionGateParity_MergeDedup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("attention.list (dual): %v", err)
 	}
-	obj := dual.(map[string]any)
-	raw, _ := json.Marshal(obj["items"])
-	var items []struct {
-		GoalID    string `json:"goal_id"`
-		CreatedAt string `json:"created_at"`
-	}
-	if err := json.Unmarshal(raw, &items); err != nil {
-		t.Fatalf("unmarshal dual items: %v", err)
-	}
+	items := parityAttentionItems(t, dual)
 	count := 0
 	for _, it := range items {
 		if it.GoalID == "goal-dual-row" {

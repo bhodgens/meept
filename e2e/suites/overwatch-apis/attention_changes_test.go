@@ -173,15 +173,23 @@ func (f *attentionChangeFixture) itemsOf(t *testing.T, projectID string) []rpc.A
 	if err != nil {
 		t.Fatalf("attention.list: %v", err)
 	}
-	obj, ok := got.(map[string]any)
-	if !ok {
-		t.Fatalf("attention.list result = %T, want map[string]any", got)
+	// attention.list answers the typed rpc result envelope (unexported from
+	// rpc), so project it onto the wire shape this package can see: the "items"
+	// array of AttentionItem the socket and HTTP clients decode.
+	rawRes, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal attention.list result (%T): %v", got, err)
 	}
-	items, ok := obj["items"].([]rpc.AttentionItem)
-	if !ok {
-		t.Fatalf("attention.list items = %T, want []rpc.AttentionItem", obj["items"])
+	var env struct {
+		Items []rpc.AttentionItem `json:"items"`
 	}
-	return items
+	if err := json.Unmarshal(rawRes, &env); err != nil {
+		t.Fatalf("attention.list result = %T, want object with items: %v", got, err)
+	}
+	if env.Items == nil {
+		t.Fatalf("attention.list items = missing, want []rpc.AttentionItem (%s)", rawRes)
+	}
+	return env.Items
 }
 
 // TestAttentionChanges_OneAggregateRead pins the whole point of the source: N
