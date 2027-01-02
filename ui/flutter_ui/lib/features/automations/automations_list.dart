@@ -25,11 +25,13 @@ import '../../widgets/command_menu.dart';
 
 import 'package:intl/intl.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../models/api_models.dart';
 import '../../providers/automation_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'automations_tab.dart';
 
 // ---------------------------------------------------------------------------
@@ -673,10 +675,15 @@ class _AutomationRow extends ConsumerWidget {
                 Expanded(child: target),
                 const SizedBox(width: 8),
                 SizedBox(width: 108, child: schedule),
-                const SizedBox(width: 8),
-                last,
               ],
             ),
+          ),
+          const SizedBox(height: 2),
+          Padding(
+            // Own line so the outcome word never fights the schedule column
+            // for width at 340pt phone widths.
+            padding: const EdgeInsets.only(left: 40),
+            child: last,
           ),
           if (job.lastActionError.isNotEmpty)
             Padding(
@@ -788,8 +795,10 @@ class _AutomationToggle extends ConsumerWidget {
       label:
           '${on ? 'pause' : 'resume'} ${job.name.isEmpty ? job.id : job.name}',
       child: SizedBox(
-        width: 40,
-        height: 28,
+        // C4: 44pt touch floor on iOS around the 32x16 visual switch;
+        // desktop keeps the compact 40x28 slot.
+        width: isIosPlatform ? kIosTouchTarget : 40,
+        height: isIosPlatform ? kIosTouchTarget : 28,
         child: Center(
           child: Material(
             type: MaterialType.transparency,

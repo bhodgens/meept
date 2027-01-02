@@ -224,23 +224,33 @@ class _SurfacePillChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            pill.label,
-            key: ValueKey('surface-pill-label-${pill.slug}'),
-            style: CyberpunkTypography.bodySmall.copyWith(
-              fontSize: 11,
-              color: palette.textMuted,
+          // Shrinkable so a pill squeezed by the topbar's trailing action
+          // ellipsises instead of overflowing (phone landscape topbar).
+          Flexible(
+            child: Text(
+              pill.label,
+              key: ValueKey('surface-pill-label-${pill.slug}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: palette.textMuted,
+              ),
             ),
           ),
           const SizedBox(width: 5),
-          Text(
-            pill.value,
-            key: ValueKey('surface-pill-value-${pill.slug}'),
-            style: CyberpunkTypography.bodySmall.copyWith(
-              fontSize: 11,
-              color: pill.tone == SurfaceTone.neutral
-                  ? palette.textPrimary
-                  : pill.tone.color,
+          Flexible(
+            child: Text(
+              pill.value,
+              key: ValueKey('surface-pill-value-${pill.slug}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: pill.tone == SurfaceTone.neutral
+                    ? palette.textPrimary
+                    : pill.tone.color,
+              ),
             ),
           ),
         ],

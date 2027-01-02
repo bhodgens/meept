@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'queue_list.dart' show confirmQueueCancel;
 import 'queue_tab.dart';
 
@@ -409,7 +411,11 @@ class _PayloadSection extends StatelessWidget {
         tooltip: 'copy payload',
         icon: const Icon(Icons.copy, size: 14),
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+        // C4: 44pt touch floor on iOS, compact desktop target otherwise.
+        constraints: BoxConstraints(
+          minWidth: isIosPlatform ? kIosTouchTarget : 28,
+          minHeight: isIosPlatform ? kIosTouchTarget : 24,
+        ),
         color: palette.textMuted,
         onPressed: () => Clipboard.setData(ClipboardData(text: text)),
       ),
@@ -506,7 +512,8 @@ class _ActionButton extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: color,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 28),
+        // C4: 44pt touch floor on iOS; desktop keeps the compact 28pt button.
+        minimumSize: Size(0, isIosPlatform ? kIosTouchTarget : 28),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: CyberpunkColors.blackTransparent(0.0),
         shape: RoundedRectangleBorder(

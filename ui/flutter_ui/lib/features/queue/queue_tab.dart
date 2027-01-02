@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../models/api_models.dart' show Task;
 import '../../providers/providers.dart' show sdkClientProvider;
 import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import 'queue_detail.dart';
 import 'queue_list.dart';
@@ -603,7 +605,11 @@ class _QueueTabState extends ConsumerState<QueueTab> {
                 tooltip: 'refresh',
                 icon: const Icon(Icons.refresh, size: 16),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                // C4: 44pt touch floor on iOS, compact 28pt on desktop.
+                constraints: BoxConstraints(
+                  minWidth: isIosPlatform ? kIosTouchTarget : 28,
+                  minHeight: isIosPlatform ? kIosTouchTarget : 28,
+                ),
                 color: CyberpunkColors.active.textMuted,
                 onPressed: view.isLoading
                     ? null
@@ -628,26 +634,31 @@ class _QueueTabState extends ConsumerState<QueueTab> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                // tasks_section master/detail rule, verbatim.
-                final detailWidth = constraints.maxWidth < 760
-                    ? constraints.maxWidth * 0.46
-                    : 470.0;
+                // C2: below 760pt content width (phones) the master/detail
+                // split collapses to list-first: the detail pane is absent
+                // until a row is selected, then takes the full body with a
+                // 44pt `ios-panel-back` affordance. Desktop keeps the 470pt
+                // side-by-side split.
+                final narrow = constraints.maxWidth < 760;
+                final list = QueueList(
+                  jobs: jobs,
+                  filterActive: filter != QueueFilter.all,
+                  searchActive: query.trim().isNotEmpty,
+                  isLoading: view.isLoading,
+                  hasError: view.error != null,
+                  onShowAll: _showAll,
+                );
+                if (narrow) {
+                  if (selected == null) return list;
+                  return _QueueCollapsedDetail(job: selected);
+                }
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: QueueList(
-                        jobs: jobs,
-                        filterActive: filter != QueueFilter.all,
-                        searchActive: query.trim().isNotEmpty,
-                        isLoading: view.isLoading,
-                        hasError: view.error != null,
-                        onShowAll: _showAll,
-                      ),
-                    ),
+                    Expanded(child: list),
                     Container(
                       key: const ValueKey('queue-detail-pane'),
-                      width: detailWidth,
+                      width: 470.0,
                       decoration: BoxDecoration(
                         border: Border(
                           left: BorderSide(
@@ -683,6 +694,70 @@ class _QueueTabState extends ConsumerState<QueueTab> {
       if (stats.deadCount > 0)
         SurfacePill('dead', '${stats.deadCount}', tone: SurfaceTone.bad),
     ];
+  }
+}
+
+/// C2 (below 760pt): full-width job detail page with a 44pt back affordance
+/// keyed `ios-panel-back`. Back clears the selection and returns to the list.
+class _QueueCollapsedDetail extends ConsumerWidget {
+  const _QueueCollapsedDetail({required this.job});
+
+  final QueueJobView job;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('queue-detail-pane'),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: palette.surfaceAlt,
+              border: Border(bottom: BorderSide(color: palette.border)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('ios-panel-back'),
+                  tooltip: 'back to queue',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: kIosTouchTarget,
+                    height: kIosTouchTarget,
+                  ),
+                  icon: Icon(
+                    Icons.arrow_back,
+                    size: 18,
+                    color: palette.textMuted,
+                  ),
+                  onPressed: () =>
+                      ref.read(activeQueueJobProvider.notifier).state = null,
+                ),
+                Expanded(
+                  child: Text(
+                    job.shortId.toLowerCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textMuted,
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+          ),
+          Expanded(child: QueueDetail(selected: job)),
+        ],
+      ),
+    );
   }
 }
 

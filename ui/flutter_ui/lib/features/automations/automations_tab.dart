@@ -11,11 +11,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../models/api_models.dart';
 import '../../providers/automation_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'automations_detail_pane.dart';
 import 'automations_list.dart';
 
@@ -172,7 +174,11 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
                 tooltip: 'refresh',
                 icon: const Icon(Icons.refresh, size: 16),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                // C4: 44pt touch floor on iOS, compact 28pt on desktop.
+                constraints: BoxConstraints(
+                  minWidth: isIosPlatform ? kIosTouchTarget : 28,
+                  minHeight: isIosPlatform ? kIosTouchTarget : 28,
+                ),
                 color: CyberpunkColors.active.textMuted,
                 onPressed: state.isLoading
                     ? null
@@ -197,23 +203,28 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                // tasks_section master/detail rule, verbatim.
-                final detailWidth = constraints.maxWidth < 760
-                    ? constraints.maxWidth * 0.46
-                    : 470.0;
+                // C2: below 760pt content width (phones) the master/detail
+                // split collapses to list-first: the detail pane is absent
+                // until a row is selected, then takes the full body with a
+                // 44pt `ios-panel-back` affordance. Desktop keeps the 470pt
+                // side-by-side split.
+                final narrow = constraints.maxWidth < 760;
+                final list = AutomationsList(
+                  jobs: jobs,
+                  onShowAll: _showAll,
+                  onOpenDetail: _select,
+                );
+                if (narrow) {
+                  if (selected == null) return list;
+                  return _AutomationCollapsedDetail(job: selected);
+                }
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: AutomationsList(
-                        jobs: jobs,
-                        onShowAll: _showAll,
-                        onOpenDetail: _select,
-                      ),
-                    ),
+                    Expanded(child: list),
                     Container(
                       key: const ValueKey('automation-detail-pane'),
-                      width: detailWidth,
+                      width: 470.0,
                       decoration: BoxDecoration(
                         border: Border(
                           left: BorderSide(
@@ -255,6 +266,70 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
         scheduled.isEmpty ? '-' : formatAutomationAge(scheduled.first),
       ),
     ];
+  }
+}
+
+/// C2 (below 760pt): full-width rule detail page with a 44pt back affordance
+/// keyed `ios-panel-back`. Back clears the selection and returns to the list.
+class _AutomationCollapsedDetail extends ConsumerWidget {
+  const _AutomationCollapsedDetail({required this.job});
+
+  final AutomationJobView job;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('automation-detail-pane'),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: palette.surfaceAlt,
+              border: Border(bottom: BorderSide(color: palette.border)),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('ios-panel-back'),
+                  tooltip: 'back to automations',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: kIosTouchTarget,
+                    height: kIosTouchTarget,
+                  ),
+                  icon: Icon(
+                    Icons.arrow_back,
+                    size: 18,
+                    color: palette.textMuted,
+                  ),
+                  onPressed: () =>
+                      ref.read(activeAutomationProvider.notifier).state = null,
+                ),
+                Expanded(
+                  child: Text(
+                    (job.name.isEmpty ? job.id : job.name).toLowerCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textMuted,
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+          ),
+          Expanded(child: AutomationDetailPane(selected: job)),
+        ],
+      ),
+    );
   }
 }
 
