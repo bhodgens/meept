@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/path_utils.dart' show expandTilde;
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../core/router.dart' show router;
 import '../../core/session_steer.dart' show isReadOnlySession;
 import '../../core/slash_commands.dart';
@@ -2563,6 +2564,36 @@ class _ChatInputState extends ConsumerState<ChatInput>
       MediaQuery.sizeOf(context).height,
     );
 
+    // C6 (iOS only): compact geometry in landscape and an entry box that
+    // fills the icon-rail height. Desktop keeps the frozen GUI-C2 metrics
+    // through these same fallbacks.
+    final ios = isIosPlatform;
+    final iosLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final railHitSize = ios ? (iosLandscape ? 34.0 : 44.0) : _kRailHitTarget;
+    final railVisualSize = ios
+        ? (iosLandscape ? 26.0 : 30.0)
+        : _kRailButtonSize;
+    final railGap = ios ? (iosLandscape ? 0.0 : _kRailGap) : _kRailGap;
+    final railHeight = 3 * railHitSize + 2 * railGap;
+    final actionSize = ios ? (iosLandscape ? 38.0 : _kSendSize) : _kSendSize;
+
+    final entryField = _EntryField(
+      controller: _controller,
+      focusNode: _focusNode,
+      scrollController: _entryScroll,
+      expanded: _entryExpanded,
+      minLines: _minLines,
+      maxLines: _entryExpanded ? expandedMaxLines : _maxLines,
+      hintColor: roles.textMuted,
+      fillHeight: ios,
+      onToggleExpand: _entryExpanded ? _collapseEntry : _expandEntry,
+      onOverflowChanged: (overflowing) {
+        if (overflowing == _entryOverflowing) return;
+        setState(() => _entryOverflowing = overflowing);
+      },
+    );
+
     return Focus(
       onKeyEvent: _handleKeyEvent,
       child: Container(
@@ -2766,6 +2797,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   children: <Widget>[
                     _ComposerRailButton(
                       controlKey: 'composer-steer',
+                      hitSize: railHitSize,
+                      visualSize: railVisualSize,
+                      centerVisual: ios,
                       semanticsLabel: 'steer',
                       tooltip:
                           'steer mode: inject the next message into the '
@@ -2786,9 +2820,12 @@ class _ChatInputState extends ConsumerState<ChatInput>
                         setState(() {});
                       },
                     ),
-                    const SizedBox(height: _kRailGap),
+                    SizedBox(height: railGap),
                     _ComposerRailButton(
                       controlKey: 'composer-verbose',
+                      hitSize: railHitSize,
+                      visualSize: railVisualSize,
+                      centerVisual: ios,
                       semanticsLabel:
                           'verbose: ${VerbosityLevel.name(verbosity)}',
                       tooltip:
@@ -2811,11 +2848,14 @@ class _ChatInputState extends ConsumerState<ChatInput>
                         );
                       },
                     ),
-                    const SizedBox(height: _kRailGap),
+                    SizedBox(height: railGap),
                     _ComposerRailButton(
                       // R3: a positive ON state marks green (secondary),
                       // never the primary action accent.
                       controlKey: 'composer-tts',
+                      hitSize: railHitSize,
+                      visualSize: railVisualSize,
+                      centerVisual: ios,
                       semanticsLabel: 'tts',
                       tooltip: 'read aloud: speak assistant replies (ctrl+t)',
                       on: ttsNotifier.enabled,
@@ -2864,35 +2904,23 @@ class _ChatInputState extends ConsumerState<ChatInput>
                       //    collapses back;
                       //  * a scrollbar on the RIGHT edge, shown only when the
                       //    content is actually scrollable.
+                      // C6 (iOS): the entry box is pinned to the icon-rail
+                      // height so it fills the row in both orientations.
                       Expanded(
-                        child: _EntryField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          scrollController: _entryScroll,
-                          expanded: _entryExpanded,
-                          minLines: _minLines,
-                          maxLines: _entryExpanded
-                              ? expandedMaxLines
-                              : _maxLines,
-                          hintColor: roles.textMuted,
-                          onToggleExpand: _entryExpanded
-                              ? _collapseEntry
-                              : _expandEntry,
-                          onOverflowChanged: (overflowing) {
-                            if (overflowing == _entryOverflowing) return;
-                            setState(() => _entryOverflowing = overflowing);
-                          },
-                        ),
+                        child: ios
+                            ? SizedBox(height: railHeight, child: entryField)
+                            : entryField,
                       ),
                       const SizedBox(width: 8),
                       if (sttPrefs.enabled) ...[
                         _MicButton(
                           recording: sttState == SttState.recording,
                           onTap: _onMicTap,
+                          size: actionSize,
                         ),
                         const SizedBox(width: 8),
                       ],
-                      _buildSendButton(chatState),
+                      _buildSendButton(chatState, actionSize),
                     ],
                   ),
                 ),
@@ -2921,7 +2949,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
     return (avail / lineHeight).floor().clamp(_minLines, _kExpandedMaxLines);
   }
 
-  Widget _buildSendButton(ChatState chatState) {
+  Widget _buildSendButton(ChatState chatState, double size) {
     return _SendButton(
       loading: chatState.isLoading,
       // #337: once the submit ack lands (isLoading false, isAgentProcessing
@@ -2929,6 +2957,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       // reuses the send slot so the composer geometry pins stay intact and
       // routes through the same stopTurn path as Escape.
       processing: chatState.isAgentProcessing,
+      size: size,
       onSend: () => _sendNormal(_controller.text),
       onStop: () {
         unawaited(ref.read(chatProvider(widget.sessionId).notifier).stopTurn());
@@ -3009,10 +3038,15 @@ class _ChatInputState extends ConsumerState<ChatInput>
 /// Renders an `Icons.mic_none` (idle) or `Icons.mic` (recording) glyph with a
 /// tooltip and semantics label; visible only when `stt.enabled` is true.
 class _MicButton extends StatelessWidget {
-  const _MicButton({required this.recording, required this.onTap});
+  const _MicButton({
+    required this.recording,
+    required this.onTap,
+    this.size = _kSendSize,
+  });
 
   final bool recording;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -3039,8 +3073,8 @@ class _MicButton extends StatelessWidget {
                 focusColor: roles.primary.withValues(alpha: 0.15),
                 child: Container(
                   key: const ValueKey('composer-mic'),
-                  width: _kSendSize,
-                  height: _kSendSize,
+                  width: size,
+                  height: size,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: recording
@@ -3083,6 +3117,9 @@ class _ComposerRailButton extends StatefulWidget {
     required this.accent,
     required this.icon,
     required this.onTap,
+    this.hitSize = _kRailHitTarget,
+    this.visualSize = _kRailButtonSize,
+    this.centerVisual = false,
   });
 
   /// ValueKey exposed for tests ('composer-steer' etc.).
@@ -3104,6 +3141,15 @@ class _ComposerRailButton extends StatefulWidget {
   final Widget icon;
 
   final VoidCallback onTap;
+
+  /// Touch box size: 44 default, 34 on iOS landscape (C6).
+  final double hitSize;
+
+  /// Visual box size: 30 default, 26 on iOS landscape (C6).
+  final double visualSize;
+
+  /// Centre the visual in the hit box (iOS) instead of top-aligning it.
+  final bool centerVisual;
 
   @override
   State<_ComposerRailButton> createState() => _ComposerRailButtonState();
@@ -3150,8 +3196,8 @@ class _ComposerRailButtonState extends State<_ComposerRailButton> {
           child: Material(
             type: MaterialType.transparency,
             child: SizedBox(
-              width: _kRailHitTarget,
-              height: _kRailHitTarget,
+              width: widget.hitSize,
+              height: widget.hitSize,
               child: InkWell(
                 focusNode: _focusNode,
                 onTap: widget.onTap,
@@ -3163,11 +3209,13 @@ class _ComposerRailButtonState extends State<_ComposerRailButton> {
                 splashColor: Colors.transparent,
                 highlightColor: Colors.transparent,
                 child: Align(
-                  alignment: Alignment.topCenter,
+                  alignment: widget.centerVisual
+                      ? Alignment.center
+                      : Alignment.topCenter,
                   child: Container(
                     key: ValueKey(widget.controlKey),
-                    width: _kRailButtonSize,
-                    height: _kRailButtonSize,
+                    width: widget.visualSize,
+                    height: widget.visualSize,
                     decoration: BoxDecoration(
                       color: on
                           ? accent.withValues(alpha: 0.14)
@@ -3278,6 +3326,7 @@ class _EntryField extends StatefulWidget {
     required this.hintColor,
     required this.onToggleExpand,
     required this.onOverflowChanged,
+    this.fillHeight = false,
   });
 
   final TextEditingController controller;
@@ -3295,6 +3344,10 @@ class _EntryField extends StatefulWidget {
   /// Reports the live overflow signal (content taller than the viewport) up
   /// to [ChatInput], which keeps it as the caret + scrollbar gate.
   final ValueChanged<bool> onOverflowChanged;
+
+  /// C6 (iOS): fill the parent's bounded height instead of sizing to the
+  /// min/max line counts, so the entry box matches the icon-rail height.
+  final bool fillHeight;
 
   @override
   State<_EntryField> createState() => _EntryFieldState();
@@ -3342,7 +3395,54 @@ class _EntryFieldState extends State<_EntryField> {
     return false;
   }
 
-  bool get _showCaret => _overflowing || widget.expanded;
+  bool get _showCaret =>
+      !widget.fillHeight && (_overflowing || widget.expanded);
+
+  Widget _buildFillField() {
+    final roles = CyberpunkColors.active;
+    return TextField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      scrollController: widget.scrollController,
+      style: CyberpunkTypography.bodyMedium.copyWith(
+        color: CyberpunkColors.greenSuccess,
+        fontFamily: 'SourceCodePro',
+      ),
+      cursorColor: Colors.transparent,
+      cursorWidth: 0,
+      expands: true,
+      minLines: null,
+      maxLines: null,
+      textAlignVertical: TextAlignVertical.top,
+      decoration: InputDecoration(
+        hintText: 'enter send...',
+        hintStyle: CyberpunkTypography.bodySmall.copyWith(
+          color: widget.hintColor,
+          fontFamily: 'SourceCodePro',
+          fontSize: 12,
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        isDense: true,
+        filled: true,
+        fillColor: CyberpunkColors.black,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(4),
+          borderSide: BorderSide(color: roles.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(4),
+          borderSide: BorderSide(color: roles.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(4),
+          borderSide: BorderSide(color: roles.primary),
+        ),
+      ),
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.none,
+      onSubmitted: (_) {},
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3350,7 +3450,7 @@ class _EntryFieldState extends State<_EntryField> {
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: _onScrollMetrics,
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.fillHeight ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Expand caret — TOP of the entry area. Only rendered while the
@@ -3426,7 +3526,9 @@ class _EntryFieldState extends State<_EntryField> {
           // scrollable"); the thumb is pinned visible while present.
           // The Material 3 default adds a 12px end gutter which would break
           // the full-width ruling — zeroed so the field spans every pixel.
-          if (_overflowing || widget.expanded)
+          if (widget.fillHeight)
+            Expanded(child: _buildFillField())
+          else if (_overflowing || widget.expanded)
             Scrollbar(
               controller: widget.scrollController,
               thumbVisibility: true,
@@ -3517,12 +3619,14 @@ class _SendButton extends StatefulWidget {
     required this.processing,
     required this.onSend,
     required this.onStop,
+    this.size = _kSendSize,
   });
 
   final bool loading;
   final bool processing;
   final VoidCallback onSend;
   final VoidCallback onStop;
+  final double size;
 
   @override
   State<_SendButton> createState() => _SendButtonState();
@@ -3584,8 +3688,8 @@ class _SendButtonState extends State<_SendButton> {
           onTap: widget.loading ? null : _activate,
           child: Container(
             key: const ValueKey('composer-send'),
-            width: _kSendSize,
-            height: _kSendSize,
+            width: widget.size,
+            height: widget.size,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: widget.loading
