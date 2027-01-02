@@ -16,7 +16,9 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../theme/typography.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
@@ -660,26 +662,43 @@ class _TabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: OverwatchColors.border)),
-      ),
-      child: Row(
-        children: [
-          for (final tab in _PaneTab.values) _tabButton(_paneTabName(tab), tab),
-          const Spacer(),
-          Text(
-            rightLabel,
-            key: const ValueKey('overwatch-pane-tabcount'),
-            style: CyberpunkTypography.bodySmall.copyWith(
-              fontSize: 10,
-              letterSpacing: 1,
-              color: OverwatchColors.textMuted,
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // C2/C5: three tab buttons plus the tab-count label overflow a narrow
+        // drill pane (the stacked phone body, or the 1/3 split at 794pt).
+        // Below 420pt the tabs tighten their padding and the count label
+        // ellipsizes in the remaining space. Desktop widths keep 16pt tab
+        // padding and the 18pt gutter byte-for-byte.
+        final compact = constraints.maxWidth < 420;
+        final tabPadding = compact ? 10.0 : 16.0;
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 18),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: OverwatchColors.border)),
           ),
-        ],
-      ),
+          child: Row(
+            children: [
+              for (final tab in _PaneTab.values)
+                _tabButton(_paneTabName(tab), tab, tabPadding),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  rightLabel,
+                  key: const ValueKey('overwatch-pane-tabcount'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    fontSize: 10,
+                    letterSpacing: 1,
+                    color: OverwatchColors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -694,7 +713,7 @@ class _TabBar extends StatelessWidget {
     }
   }
 
-  Widget _tabButton(String label, _PaneTab tab) {
+  Widget _tabButton(String label, _PaneTab tab, double horizontalPadding) {
     final sel = tab == selected;
     return Semantics(
       button: true,
@@ -709,7 +728,16 @@ class _TabBar extends StatelessWidget {
             onTap: () => onSelect(tab),
             excludeFromSemantics: true,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              // C4: iOS tabs reach the 44pt touch floor; desktop keeps the
+              // compact 9pt-padded strip.
+              constraints: isIosPlatform
+                  ? const BoxConstraints(minHeight: kIosTouchTarget)
+                  : null,
+              alignment: Alignment.center,
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+                vertical: isIosPlatform ? 4 : 9,
+              ),
               decoration: BoxDecoration(
                 border: Border(
                   bottom: BorderSide(

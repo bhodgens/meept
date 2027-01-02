@@ -198,12 +198,19 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
               letterSpacing: 3,
             ),
           ),
-          const Spacer(),
-          Text(
-            open.isEmpty ? 'queue drained' : counts.join(' · '),
-            key: const ValueKey('overwatch-attention-count'),
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: OverwatchColors.textMuted,
+          const SizedBox(width: 8),
+          // C2: the count label yields to the pane width (the 1/3 split at
+          // 794pt and the stacked phone body both fit without overflow).
+          Expanded(
+            child: Text(
+              open.isEmpty ? 'queue drained' : counts.join(' · '),
+              key: const ValueKey('overwatch-attention-count'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: OverwatchColors.textMuted,
+              ),
             ),
           ),
         ],
@@ -258,7 +265,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
           key: const ValueKey('overwatch-attention-memory-truncation'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            _note(truncation.first),
+            Flexible(child: _note(truncation.first)),
             TextButton(
               key: const ValueKey('overwatch-memory-show-all'),
               onPressed: _showClaimBacklog,
@@ -351,35 +358,39 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     final stamp = _lastGoodAt == null
         ? ''
         : ' · last refresh ${_clock.format(_lastGoodAt!)}';
+    // C2: on a short pane (landscape split, stacked drill) the empty-state
+    // card scrolls instead of overflowing its Column.
     return Center(
-      child: Container(
-        key: const ValueKey('overwatch-attention-allclear'),
-        constraints: const BoxConstraints(maxWidth: 360),
-        margin: const EdgeInsets.all(24),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-        decoration: BoxDecoration(
-          border: Border.all(color: OverwatchColors.border),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'all clear',
-              style: CyberpunkTypography.headlineSmall.copyWith(
-                color: OverwatchColors.info,
-                letterSpacing: 6,
+      child: SingleChildScrollView(
+        child: Container(
+          key: const ValueKey('overwatch-attention-allclear'),
+          constraints: const BoxConstraints(maxWidth: 360),
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+          decoration: BoxDecoration(
+            border: Border.all(color: OverwatchColors.border),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'all clear',
+                style: CyberpunkTypography.headlineSmall.copyWith(
+                  color: OverwatchColors.info,
+                  letterSpacing: 6,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'every attention item journaled$stamp'.toLowerCase(),
-              textAlign: TextAlign.center,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: OverwatchColors.textMuted,
+              const SizedBox(height: 10),
+              Text(
+                'every attention item journaled$stamp'.toLowerCase(),
+                textAlign: TextAlign.center,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: OverwatchColors.textMuted,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

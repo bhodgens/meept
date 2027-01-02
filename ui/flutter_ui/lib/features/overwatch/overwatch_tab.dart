@@ -17,9 +17,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../providers/providers.dart'
     show ProjectScope, activeProjectProvider, projectScopeProvider;
 import '../../theme/typography.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'attention_combined_provider.dart';
 import 'attention_pane.dart';
 import 'board_view.dart';
@@ -172,6 +174,14 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
           IconButton(
             key: const ValueKey('overwatch-refresh'),
             tooltip: 'refresh',
+            // C4: on iOS the refresh control must reach the 44pt touch floor
+            // (compact densities shrink the default button below it).
+            constraints: isIosPlatform
+                ? const BoxConstraints(
+                    minWidth: kIosTouchTarget,
+                    minHeight: kIosTouchTarget,
+                  )
+                : null,
             onPressed: () {
               ref.read(overwatchProvider.notifier).refresh();
             },
@@ -212,64 +222,123 @@ class _DrillScaffold extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          key: const ValueKey('overwatch-back'),
-          onTap: () {
-            // Back to the board: clearing the project flips the shell's
-            // mode (build() above); the mission selection rides along.
-            ref.read(selectedProjectProvider.notifier).state = null;
-            ref.read(selectedMissionProvider.notifier).state = null;
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.arrow_back,
-                  size: 14,
-                  color: OverwatchColors.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'board',
-                  style: CyberpunkTypography.bodySmall.copyWith(
+        // Back to the board: clearing the project flips the shell's mode
+        // (build() above); the mission selection rides along. C4: the tap
+        // target reaches the iOS 44pt floor on phones.
+        ConstrainedBox(
+          constraints: isIosPlatform
+              ? const BoxConstraints(minHeight: kIosTouchTarget)
+              : const BoxConstraints(),
+          child: InkWell(
+            key: const ValueKey('overwatch-back'),
+            onTap: () {
+              ref.read(selectedProjectProvider.notifier).state = null;
+              ref.read(selectedMissionProvider.notifier).state = null;
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.arrow_back,
+                    size: 14,
                     color: OverwatchColors.textMuted,
                   ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '/ $projectName'.toLowerCase(),
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: OverwatchColors.textPrimary,
+                  const SizedBox(width: 6),
+                  Text(
+                    'board',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: OverwatchColors.textMuted,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '/ $projectName'.toLowerCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: OverwatchColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Detail: leaf 05's goal header + GRAPH/COST/VERDICTS panes
-              // over selectedMissionProvider (the tapped mission card).
-              const Expanded(flex: 2, child: MissionPanes()),
-              // Attention: leaf 06's decision queue — the single
-              // attentionProvider watch site lives inside it (drift rule).
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(color: OverwatchColors.border),
-                    ),
-                  ),
-                  child: const AttentionPane(),
-                ),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // C2: below 760pt of content width (the 340pt phone body) the
+              // 2:1 split cramps both panes; stack mission panes then the
+              // attention pane inside one scroll view.
+              if (constraints.maxWidth < _kDrillStackBreakpoint) {
+                return _stackedDrill(constraints);
+              }
+              return _splitDrill();
+            },
           ),
         ),
       ],
     );
   }
+
+  /// Wide layout (>= 760pt content width): detail 2/3 + attention 1/3 side by
+  /// side, exactly as shipped for desktop.
+  Widget _splitDrill() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Detail: leaf 05's goal header + GRAPH/COST/VERDICTS panes over
+        // selectedMissionProvider (the tapped mission card).
+        const Expanded(flex: 2, child: MissionPanes()),
+        // Attention: leaf 06's decision queue — the single attentionProvider
+        // watch site lives inside it (drift rule).
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: OverwatchColors.border)),
+            ),
+            child: const AttentionPane(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Narrow layout (< 760pt content width): mission panes then attention pane,
+  /// stacked and scrollable. Each pane keeps its own internal scroll view, so
+  /// it needs a bounded height inside the outer scroll view; both heights
+  /// derive from the available viewport so tablets/landscape phones that hit
+  /// the breakpoint still show a useful slice of each pane.
+  Widget _stackedDrill(BoxConstraints constraints) {
+    final available = constraints.maxHeight.isFinite
+        ? constraints.maxHeight
+        : 720.0;
+    final missionHeight = (available * 0.62).clamp(360.0, 640.0).toDouble();
+    final attentionHeight = (available * 0.58).clamp(320.0, 640.0).toDouble();
+    return SingleChildScrollView(
+      key: const ValueKey('overwatch-drill-stacked'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: missionHeight, child: const MissionPanes()),
+          Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: OverwatchColors.border)),
+            ),
+            child: SizedBox(
+              height: attentionHeight,
+              child: const AttentionPane(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
+
+/// C2: below this content width the drill split stacks vertically. Matches the
+/// wave-3 gate pin (340pt portrait body < 760; 794pt landscape split >= 760).
+const double _kDrillStackBreakpoint = 760;

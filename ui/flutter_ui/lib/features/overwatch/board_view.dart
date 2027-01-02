@@ -481,29 +481,42 @@ class _BoardViewState extends ConsumerState<BoardView> {
       );
     }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 14,
-        children: [
-          for (var i = 0; i < scoped.length; i++)
-            _missionCard(
-              scoped[i],
-              i,
-              // Asks badge = count of the SAME scoped combined queue for this
-              // goal (T2 same-source pin — never a second query).
-              queue
-                  .where(
-                    (r) =>
-                        r.origin == AttentionOrigin.attention &&
-                        r.feed?.goalId == scoped[i].mission.goal.id,
-                  )
-                  .length,
-              selected: i == selected,
-            ),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // C2/C5: the grid caps cards at the desktop 264pt width but never
+        // exceeds the available content width (16pt gutter each side), so a
+        // narrow phone body never overflows horizontally. At desktop widths
+        // the computed width is the constant 264 (layout unchanged).
+        final contentWidth = constraints.maxWidth - 32;
+        final cardWidth = contentWidth < _missionCardWidth
+            ? contentWidth.clamp(0.0, _missionCardWidth).toDouble()
+            : _missionCardWidth;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (var i = 0; i < scoped.length; i++)
+                _missionCard(
+                  scoped[i],
+                  i,
+                  // Asks badge = count of the SAME scoped combined queue for
+                  // this goal (T2 same-source pin — never a second query).
+                  queue
+                      .where(
+                        (r) =>
+                            r.origin == AttentionOrigin.attention &&
+                            r.feed?.goalId == scoped[i].mission.goal.id,
+                      )
+                      .length,
+                  selected: i == selected,
+                  width: cardWidth,
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -512,6 +525,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
     int index,
     int asks, {
     required bool selected,
+    required double width,
   }) {
     final goal = entry.mission.goal;
     final objective = goal.objective.isEmpty ? goal.id : goal.objective;
@@ -527,7 +541,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
           _enterDrill(entry);
         },
         child: Container(
-          width: _missionCardWidth,
+          width: width,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
           decoration: BoxDecoration(
             color: OverwatchColors.surface,
